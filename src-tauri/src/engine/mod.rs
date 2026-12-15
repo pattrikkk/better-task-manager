@@ -446,7 +446,9 @@ impl Engine {
             self.push_series(format!("net:{}.rx", i.name), i.rx_per_sec as f64);
             self.push_series(format!("net:{}.tx", i.name), i.tx_per_sec as f64);
         }
-        interfaces.sort_by(|a, b| (b.total_rx + b.total_tx).cmp(&(a.total_rx + a.total_tx)));
+        // A fixed order, so the Performance list never reshuffles with traffic:
+        // physical adapters first, then virtual ones, each alphabetical.
+        interfaces.sort_by_cached_key(|i| (is_virtual_adapter(&i.name), i.name.to_lowercase()));
         let network = NetworkStats {
             rx_per_sec: interfaces.iter().map(|i| i.rx_per_sec).sum(),
             tx_per_sec: interfaces.iter().map(|i| i.tx_per_sec).sum(),
@@ -611,6 +613,14 @@ fn is_filter_binding(name: &str) -> bool {
         && b[b.len() - 4..].iter().all(u8::is_ascii_digit)
 }
 
+/// Hyper-V/WSL switches, VPN tunnels and loopback adapters.
+fn is_virtual_adapter(name: &str) -> bool {
+    let n = name.to_lowercase();
+    ["vethernet", "virtual", "vpn", "tap", "tun", "wireguard", "loopback", "vmware", "virtualbox", "hyper-v", "bluetooth"]
+        .iter()
+        .any(|k| n.contains(k))
+}
+
 #[cfg(test)]
 mod filter_tests {
     #[test]
@@ -620,6 +630,9 @@ mod filter_tests {
         assert!(!super::is_filter_binding("Ethernet"));
         assert!(!super::is_filter_binding("vEthernet (WSL (Hyper-V firewall))"));
         assert!(!super::is_filter_binding("Ethernet 2"));
+        assert!(super::is_virtual_adapter("vEthernet (WSL (Hyper-V firewall))"));
+        assert!(!super::is_virtual_adapter("Ethernet"));
+        assert!(!super::is_virtual_adapter("Wi-Fi"));
     }
 }
 
