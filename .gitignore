@@ -1,9 +1,4 @@
-node_modules
-dist
-src-tauri/target
-src-tauri/gen
+/target
 # Third-party binaries, downloaded by scripts/fetch-deps.ps1
-src-tauri/resources/
-release/
-app-icon.png
-*.tsbuildinfo
+/resources/
+/release/

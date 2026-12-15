@@ -1,0 +1,567 @@
+// Small building blocks shared by every page. Built from primitives so they
+// follow the Windows accent and the app's own light/dark tokens exactly.
+
+import { Theme } from "theme.slint";
+
+export component Icon inherits Image {
+    in property <color> tint: Theme.text-2;
+    width: 18px;
+    height: 18px;
+    colorize: tint;
+    image-fit: contain;
+}
+
+// Executable icon, or a letter tile when Windows has none.
+export component ProcIcon inherits Rectangle {
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <string> letter;
+    in property <color> tile;
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    background: has-icon ? transparent : tile;
+    if has-icon: Image {
+        source: root.icon;
+        width: parent.width;
+        height: parent.height;
+        image-rendering: smooth;
+    }
+    if !has-icon: Text {
+        text: root.letter;
+        color: #ffffff;
+        font-size: root.height * 0.55;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// variant: "default" | "primary" | "danger" | "subtle"
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <string> variant: "default";
+    in property <bool> enabled: true;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    callback clicked();
+    min-width: 72px;
+    // Natural width: in a row with a spacer the spacer takes the slack.
+    preferred-width: content.preferred-width;
+    horizontal-stretch: 0;
+    height: 32px;
+    border-radius: Theme.radius-sm;
+    property <bool> filled: variant == "primary" || variant == "danger";
+    property <color> base: variant == "primary" ? Theme.accent : variant == "danger" ? Theme.critical : variant == "subtle" ? transparent : Theme.surface-2;
+    background: !enabled ? (filled ? base.with-alpha(0.45) : base) : ta.pressed ? (filled ? base.darker(0.12) : Theme.surface-hover) : ta.has-hover ? (filled ? base.brighter(0.08) : Theme.surface-hover) : base;
+    border-width: filled || variant == "subtle" ? 0 : 1px;
+    border-color: Theme.separator-strong;
+    opacity: enabled ? 1 : 0.55;
+    animate background { duration: Theme.dur-fast; }
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { if enabled { clicked(); } }
+
+    content := HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 6px;
+        alignment: center;
+        // Pressed: the content sinks a little (the button itself stays put).
+        y: ta.pressed && enabled ? 1px : 0;
+        animate y { duration: Theme.dur-fast; }
+        if has-icon: Icon {
+            source: root.icon;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            tint: filled ? (variant == "primary" ? Theme.on-accent : #ffffff) : Theme.text;
+        }
+        Text {
+            text: root.text;
+            color: filled ? (variant == "primary" ? Theme.on-accent : #ffffff) : Theme.text;
+            font-size: Theme.size-body;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component LinkButton inherits Rectangle {
+    in property <string> text;
+    in property <color> tone: Theme.accent;
+    callback clicked();
+    height: 24px;
+    border-radius: 4px;
+    background: ta.has-hover ? Theme.accent-soft : transparent;
+    animate background { duration: Theme.dur-fast; }
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        Text { text: root.text; color: root.tone; font-size: Theme.size-caption; vertical-alignment: center; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> tooltip;
+    in property <color> tint: Theme.text-2;
+    callback clicked();
+    width: 28px;
+    height: 28px;
+    border-radius: Theme.radius-sm;
+    background: ta.pressed ? Theme.press-fill : ta.has-hover ? Theme.hover-fill : transparent;
+    animate background { duration: Theme.dur-fast; }
+    accessible-role: button;
+    accessible-label: tooltip;
+    accessible-action-default => { clicked(); }
+    Icon { source: root.icon; tint: ta.has-hover ? Theme.text : root.tint; width: 16px; height: 16px; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component NavItem inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> compact;
+    callback clicked();
+    height: 36px;
+    border-radius: Theme.radius-sm;
+    background: active ? Theme.surface-2 : ta.has-hover ? Theme.hover-fill : transparent;
+    animate background { duration: Theme.dur-fast; }
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-item-selected: active;
+    accessible-action-default => { clicked(); }
+    // Accent indicator; grows in when the item becomes active.
+    Rectangle {
+        x: 2px;
+        width: 3px;
+        height: active ? 16px : 0px;
+        y: (parent.height - self.height) / 2;
+        border-radius: 2px;
+        background: Theme.accent;
+        animate height { duration: Theme.dur; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    }
+    HorizontalLayout {
+        padding-left: compact ? 9px : 12px;
+        spacing: 12px;
+        Icon {
+            source: root.icon;
+            y: (parent.height - self.height) / 2;
+            tint: active || ta.has-hover ? Theme.text : Theme.text-2;
+        }
+        if !compact: Text {
+            text: root.text;
+            color: active ? Theme.text : Theme.text-2;
+            font-size: Theme.size-body;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component CheckBox inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    height: 28px;
+    min-width: box.width + (text == "" ? 0 : label.preferred-width + 8px);
+    opacity: enabled ? 1 : 0.5;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    accessible-label: text;
+    accessible-action-default => {
+        if (enabled) {
+            checked = !checked;
+            toggled(checked);
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        box := Rectangle {
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: root.checked ? Theme.accent : ta.has-hover ? Theme.hover-fill : transparent;
+            border-width: root.checked ? 0 : 1px;
+            border-color: Theme.text-3;
+            animate background { duration: Theme.dur-fast; }
+            Icon {
+                source: @image-url("icons/check.svg");
+                width: 14px;
+                height: 14px;
+                tint: Theme.on-accent;
+                opacity: root.checked ? 1 : 0;
+                animate opacity { duration: Theme.dur-fast; }
+            }
+        }
+        label := Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: Theme.size-body;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    width: 40px;
+    height: 20px;
+    border-radius: 10px;
+    background: checked ? Theme.accent : transparent;
+    border-width: checked ? 0 : 1px;
+    border-color: Theme.text-2;
+    opacity: enabled ? 1 : 0.5;
+    animate background { duration: Theme.dur-fast; }
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    accessible-action-default => {
+        if (enabled) {
+            checked = !checked;
+            toggled(checked);
+        }
+    }
+    Rectangle {
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        y: 4px;
+        x: root.checked ? root.width - 16px : 4px;
+        background: root.checked ? Theme.on-accent : Theme.text-2;
+        animate x { duration: Theme.dur; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+export component Slider inherits Rectangle {
+    in property <float> minimum: 0;
+    in property <float> maximum: 1;
+    in property <float> step: 0.05;
+    in-out property <float> value;
+    callback changed(float);
+    callback released(float);
+    height: 24px;
+    min-width: 120px;
+    accessible-role: slider;
+    accessible-value: value;
+    accessible-value-minimum: minimum;
+    accessible-value-maximum: maximum;
+    property <float> frac: (value - minimum) / (maximum - minimum);
+    Rectangle {
+        y: (parent.height - 4px) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.separator-strong;
+    }
+    Rectangle {
+        x: 0;
+        y: (parent.height - 4px) / 2;
+        width: (root.width - 16px) * frac + 8px;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+    Rectangle {
+        x: (root.width - 16px) * frac;
+        y: (parent.height - 16px) / 2;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.separator-strong;
+        Rectangle {
+            width: ta.pressed || ta.has-hover ? 10px : 8px;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Theme.accent;
+            animate width { duration: Theme.dur-fast; }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        function set-from(x: length) {
+            let f = clamp((x - 8px) / (root.width - 16px), 0, 1);
+            let raw = root.minimum + f * (root.maximum - root.minimum);
+            root.value = round(raw / root.step) * root.step;
+            root.changed(root.value);
+        }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                self.set-from(self.mouse-x);
+            } else if (e.kind == PointerEventKind.up) {
+                root.released(root.value);
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                self.set-from(self.mouse-x);
+            }
+        }
+    }
+}
+
+export component TextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <InputType> input-type: InputType.text;
+    callback edited(string);
+    callback accepted(string);
+    forward-focus: input;
+    height: 32px;
+    border-radius: Theme.radius-sm;
+    background: input.has-focus ? Theme.surface-2 : Theme.surface;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.separator-strong;
+    animate border-color { duration: Theme.dur-fast; }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        if has-icon: Icon {
+            source: root.icon;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+        Rectangle {
+            Text {
+                x: 0;
+                text: root.placeholder;
+                color: Theme.text-3;
+                font-size: Theme.size-body;
+                visible: root.text == "";
+                vertical-alignment: center;
+                height: parent.height;
+            }
+            input := TextInput {
+                text <=> root.text;
+                input-type: root.input-type;
+                color: Theme.text;
+                font-size: Theme.size-body;
+                vertical-alignment: center;
+                single-line: true;
+                selection-background-color: Theme.accent.with-alpha(0.35);
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(self.text); }
+            }
+        }
+    }
+}
+
+export component Dropdown inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> current;
+    callback selected(int);
+    height: 30px;
+    min-width: 96px;
+    border-radius: Theme.radius-sm;
+    background: ta.has-hover ? Theme.surface-hover : Theme.surface-2;
+    border-width: 1px;
+    border-color: Theme.separator-strong;
+    animate background { duration: Theme.dur-fast; }
+    accessible-role: combobox;
+    accessible-value: options[current];
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 6px;
+        spacing: 6px;
+        Text {
+            text: root.options[root.current];
+            color: Theme.text;
+            font-size: Theme.size-body;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Icon {
+            source: @image-url("icons/chevron-down.svg");
+            width: 14px;
+            height: 14px;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { popup.show(); }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: max(root.width, 140px);
+        Rectangle {
+            background: Theme.menu-bg;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.separator-strong;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: Theme.shadow;
+            drop-shadow-offset-y: 4px;
+            VerticalLayout {
+                padding: 4px;
+                for opt[i] in root.options: Rectangle {
+                    height: 30px;
+                    border-radius: Theme.radius-sm;
+                    background: item-ta.has-hover ? Theme.hover-fill : transparent;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        Icon {
+                            source: @image-url("icons/check.svg");
+                            width: 14px;
+                            height: 14px;
+                            y: (parent.height - self.height) / 2;
+                            tint: Theme.accent;
+                            opacity: i == root.current ? 1 : 0;
+                        }
+                        Text { text: opt; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; }
+                    }
+                    item-ta := TouchArea {
+                        clicked => {
+                            root.current = i;
+                            root.selected(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Card inherits Rectangle {
+    background: Theme.surface;
+    border-radius: Theme.radius-lg;
+    border-width: 1px;
+    border-color: Theme.separator;
+}
+
+// kind: "info" | "warn" | "error"
+export component Banner inherits Rectangle {
+    in property <string> kind: "info";
+    in property <string> title;
+    in property <string> text;
+    property <color> tone: kind == "error" ? Theme.danger-text : kind == "warn" ? Theme.warning : Theme.accent;
+    background: tone.with-alpha(0.10);
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: tone.with-alpha(0.35);
+    HorizontalLayout {
+        padding: 12px;
+        spacing: 10px;
+        Icon {
+            source: kind == "info" ? @image-url("icons/info.svg") : @image-url("icons/warn.svg");
+            tint: root.tone;
+            width: 16px;
+            height: 16px;
+        }
+        VerticalLayout {
+            spacing: 2px;
+            if root.title != "": Text { text: root.title; color: Theme.text; font-size: Theme.size-body; font-weight: 600; wrap: word-wrap; }
+            Text { text: root.text; color: Theme.text-2; font-size: Theme.size-body; wrap: word-wrap; }
+            @children
+        }
+    }
+}
+
+export component SectionTitle inherits Text {
+    color: Theme.text-2;
+    font-size: Theme.size-caption;
+    font-weight: 600;
+}
+
+export component PageHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    padding-left: Theme.space-lg;
+    padding-right: Theme.space-lg;
+    padding-top: 36px;
+    padding-bottom: Theme.space-md;
+    spacing: 12px;
+    height: 36px + 32px + Theme.space-md;
+    Text {
+        text: root.title;
+        color: Theme.text;
+        font-size: Theme.size-title;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    Text {
+        text: root.subtitle;
+        color: Theme.text-2;
+        font-size: Theme.size-body;
+        vertical-alignment: center;
+    }
+    Rectangle { horizontal-stretch: 1; }
+    @children
+}
+
+export component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    callback selected(int);
+    height: 30px;
+    border-radius: Theme.radius-sm;
+    background: Theme.surface-2;
+    border-width: 1px;
+    border-color: Theme.separator-strong;
+    accessible-role: tab-list;
+    HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for o[i] in root.options: Rectangle {
+            min-width: lbl.preferred-width + 20px;
+            border-radius: Theme.radius-sm - 2px;
+            background: i == root.current ? Theme.accent : seg-ta.has-hover ? Theme.hover-fill : transparent;
+            animate background { duration: Theme.dur-fast; }
+            accessible-role: tab;
+            accessible-label: o;
+            accessible-item-selected: i == root.current;
+            accessible-action-default => { root.selected(i); }
+            lbl := Text {
+                text: o;
+                color: i == root.current ? Theme.on-accent : Theme.text;
+                font-size: Theme.size-caption;
+                font-weight: i == root.current ? 600 : 400;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            seg-ta := TouchArea { mouse-cursor: pointer; clicked => { root.selected(i); } }
+        }
+    }
+}

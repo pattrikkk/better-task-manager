@@ -1,0 +1,218 @@
+// One table page shared by Startup apps, Users, Details and Services; the
+// Rust side fills it for whichever page is showing.
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { TableRow, TableColumn, SortState } from "types.slint";
+import { ProcIcon, Button, TextField, PageHeader, Banner } from "widgets.slint";
+
+export global Table {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <[TableColumn]> columns;
+    // Sum of the fixed column widths; the one column with width 0 takes the rest.
+    in property <length> fixed-width;
+    in property <[TableRow]> rows;
+    in property <SortState> sort;
+    in-out property <string> query;
+    in property <bool> has-search;
+    in property <string> search-placeholder;
+    in property <string> empty-text;
+    in property <string> error;
+    in property <string> action1;
+    in property <bool> action1-enabled;
+    in property <bool> action1-danger;
+    in property <string> action2;
+    in property <bool> action2-enabled;
+    in property <int> reveal: -1;
+    callback sort-by(string);
+    callback search(string);
+    callback select(int);
+    callback activate(int);
+    callback context(int, length, length);
+    callback key(string, bool) -> bool;
+    callback do-action1();
+    callback do-action2();
+}
+
+component Cell inherits Rectangle {
+    in property <string> text;
+    in property <float> heat;
+    in property <bool> right;
+    in property <bool> dim;
+    background: heat > 0.02 ? Theme.accent.with-alpha(0.06 + heat * 0.3) : transparent;
+    Text {
+        x: 12px;
+        width: parent.width - 24px;
+        height: parent.height;
+        text: root.text;
+        color: root.dim ? Theme.text-2 : Theme.text;
+        font-size: Theme.size-body;
+        horizontal-alignment: root.right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+component RowView inherits Rectangle {
+    in property <TableRow> item;
+    in property <int> index;
+    height: 32px;
+    background: item.selected ? Theme.accent-soft : ta.has-hover ? Theme.row-hover : transparent;
+    animate background { duration: Theme.dur-fast; }
+    accessible-role: list-item;
+    accessible-label: item.cells[0];
+    accessible-item-selected: item.selected;
+    accessible-action-default => { Table.select(index); }
+    if item.selected: Rectangle { x: 0; width: 3px; background: Theme.accent; }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.separator; }
+    ta := TouchArea {
+        clicked => { Table.select(index); }
+        double-clicked => { Table.activate(index); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                Table.select(index);
+                Table.context(index, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: start;
+        for col[c] in Table.columns: Rectangle {
+            width: col.width > 0 ? col.width : max(160px, root.width - Table.fixed-width);
+            if c == 0 && (item.has-icon || item.letter != ""): HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 8px;
+                ProcIcon {
+                    y: (parent.height - self.height) / 2;
+                    icon: item.icon;
+                    has-icon: item.has-icon;
+                    letter: item.letter;
+                    tile: item.tile;
+                }
+                Text {
+                    text: item.cells[0];
+                    color: item.dim ? Theme.text-2 : Theme.text;
+                    font-size: Theme.size-body;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+            if !(c == 0 && (item.has-icon || item.letter != "")): Cell {
+                text: item.cells[c];
+                heat: c < item.heat.length ? item.heat[c] : 0;
+                right: col.align == 1;
+                dim: item.dim || (c > 0 && col.align == 0 && col.width > 0);
+            }
+        }
+    }
+}
+
+export component TablePage inherits VerticalLayout {
+    PageHeader {
+        title: Table.title;
+        subtitle: Table.subtitle;
+        if Table.action2 != "": Button {
+            y: (parent.height - self.height) / 2;
+            text: Table.action2;
+            enabled: Table.action2-enabled;
+            clicked => { Table.do-action2(); }
+        }
+        if Table.action1 != "": Button {
+            y: (parent.height - self.height) / 2;
+            text: Table.action1;
+            variant: Table.action1-danger ? "danger" : "default";
+            enabled: Table.action1-enabled;
+            clicked => { Table.do-action1(); }
+        }
+        if Table.has-search: TextField {
+            width: 260px;
+            y: (parent.height - self.height) / 2;
+            placeholder: Table.search-placeholder;
+            icon: @image-url("icons/search.svg");
+            has-icon: true;
+            text <=> Table.query;
+            edited(t) => { Table.search(t); }
+        }
+    }
+    if Table.error != "": HorizontalLayout {
+        padding-left: Theme.space-lg;
+        padding-right: Theme.space-lg;
+        padding-bottom: Theme.space-md;
+        Banner { kind: "error"; text: Table.error; }
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-lg;
+        padding-right: Theme.space-lg;
+        padding-bottom: Theme.space-md;
+        vertical-stretch: 1;
+        Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.radius-lg;
+            border-width: 1px;
+            border-color: Theme.separator;
+            clip: true;
+            focus := FocusScope {
+                key-pressed(e) => {
+                    if (Table.key(e.text, e.modifiers.shift)) { return accept; }
+                    reject
+                }
+                VerticalLayout {
+                    header := Rectangle {
+                        height: 40px;
+                        HorizontalLayout {
+                            alignment: start;
+                            for col in Table.columns: Rectangle {
+                                width: col.width > 0 ? col.width : max(160px, root.width - 2 * Theme.space-lg - 2px - Table.fixed-width);
+                                property <bool> active: Table.sort.key == col.key;
+                                Text {
+                                    x: 12px;
+                                    width: parent.width - 24px;
+                                    height: parent.height;
+                                    text: col.label + (active ? (Table.sort.desc ? "  ↓" : "  ↑") : "");
+                                    color: active ? Theme.text : Theme.text-2;
+                                    font-size: Theme.size-caption;
+                                    horizontal-alignment: col.align == 1 ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                if col.sortable: TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { Table.sort-by(col.key); }
+                                }
+                            }
+                        }
+                        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.separator-strong; }
+                    }
+                    TouchArea {
+                        vertical-stretch: 1;
+                        clicked => { focus.focus(); }
+                        list := ListView {
+                            for r[i] in Table.rows: RowView { item: r; index: i; }
+                        }
+                        if Table.rows.length == 0: Text {
+                            text: Table.empty-text;
+                            color: Theme.text-2;
+                            font-size: Theme.size-body;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    property <int> reveal: Table.reveal;
+    changed reveal => {
+        if (Table.reveal >= 0) {
+            let top = Table.reveal * 32px;
+            if (top < -list.content-y) {
+                list.content-y = -top;
+            } else if (top + 32px > -list.content-y + list.visible-height) {
+                list.content-y = -(top + 32px - list.visible-height);
+            }
+        }
+    }
+}

@@ -1,0 +1,581 @@
+// Main window: sidebar, pages, status bar, and the layers drawn above them
+// (context menu, dialogs, toasts). No Windows title bar: the app draws
+// minimize / maximize / close itself and the top edge moves the window.
+
+import { Theme } from "theme.slint";
+import { MenuEntry } from "types.slint";
+import { Icon, NavItem, Button, LinkButton, Dropdown } from "widgets.slint";
+import { Procs, ProcessesPage } from "processes.slint";
+import { Perf, PerformancePage } from "performance.slint";
+import { Table, TablePage } from "table.slint";
+import { Fans, FansPage, Limits, LimitsPage, OverlayCfg, OverlayPage, SettingsCfg, SettingsPage, OverlayWindow } from "tools.slint";
+import { CheckBox, TextField } from "widgets.slint";
+
+export { Theme, Procs, Perf, Table, Fans, Limits, OverlayCfg, SettingsCfg, OverlayWindow }
+
+export global Shell {
+    in-out property <string> page: "processes";
+    in property <bool> maximized;
+    // Status bar
+    in property <string> status-processes;
+    in property <string> status-cpu;
+    in property <string> status-mem;
+    in property <string> status-gpu;
+    in property <string> status-limits;
+    in property <bool> elevated: true;
+    in property <bool> paused;
+    in property <[string]> interval-options: ["0.5 s", "1 s", "2 s", "5 s"];
+    in-out property <int> interval-index: 1;
+    in property <bool> loading: true;
+
+    // Context menu
+    in property <bool> menu-open;
+    in property <length> menu-x;
+    in property <length> menu-y;
+    in property <[MenuEntry]> menu-items;
+    in property <[MenuEntry]> submenu-items;
+    in-out property <int> submenu-index: -1;
+
+    // Confirmation dialog
+    in property <bool> dialog-open;
+    in property <string> dialog-title;
+    in property <string> dialog-body;
+    in property <string> dialog-confirm;
+    in property <bool> dialog-danger;
+    in property <bool> dialog-busy;
+
+    // Network limit dialog
+    in property <bool> limit-open;
+    in property <string> limit-app;
+    in property <bool> limit-has-current;
+    in property <bool> limit-busy;
+    in-out property <bool> limit-down-on;
+    in-out property <string> limit-down;
+    in-out property <int> limit-down-unit;
+    in-out property <bool> limit-up-on;
+    in-out property <string> limit-up;
+    in-out property <int> limit-up-unit;
+
+    // Toast
+    in property <bool> toast-visible;
+    in property <string> toast-text;
+    in property <bool> toast-error;
+
+    callback navigate(string);
+    callback minimize();
+    callback toggle-maximize();
+    callback close();
+    callback start-drag();
+    // 0 n, 1 s, 2 e, 3 w, 4 ne, 5 nw, 6 se, 7 sw
+    callback start-resize(int);
+    callback set-interval(int);
+    callback toggle-pause();
+    callback menu-activated(string);
+    callback menu-closed();
+    callback dialog-accept();
+    callback dialog-cancel();
+    callback limit-apply();
+    callback limit-remove();
+    callback limit-cancel();
+}
+
+component LimitLine inherits HorizontalLayout {
+    in property <string> label;
+    in-out property <bool> on;
+    in-out property <string> amount;
+    in-out property <int> unit;
+    spacing: 10px;
+    CheckBox { text: root.label; checked <=> root.on; width: 120px; y: 2px; }
+    TextField {
+        width: 96px;
+        text <=> root.amount;
+        input-type: InputType.decimal;
+        opacity: root.on ? 1 : 0.45;
+    }
+    Dropdown {
+        width: 90px;
+        y: 1px;
+        options: ["KB/s", "MB/s"];
+        current <=> root.unit;
+        opacity: root.on ? 1 : 0.45;
+    }
+}
+
+component WindowButton inherits Rectangle {
+    in property <image> icon;
+    in property <bool> close;
+    in property <string> label;
+    callback clicked();
+    width: 46px;
+    height: 32px;
+    background: ta.pressed ? (close ? #c42b1cd0 : Theme.press-fill) : ta.has-hover ? (close ? #c42b1c : Theme.hover-fill) : transparent;
+    animate background { duration: Theme.dur-fast; }
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+    Icon {
+        source: root.icon;
+        width: 10px;
+        height: 10px;
+        tint: close && ta.has-hover ? #ffffff : ta.has-hover ? Theme.text : Theme.text-2;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+component ResizeEdge inherits TouchArea {
+    in property <int> dir;
+    pointer-event(e) => {
+        if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+            Shell.start-resize(dir);
+        }
+    }
+}
+
+component MenuRow inherits Rectangle {
+    in property <MenuEntry> item;
+    in property <bool> highlighted;
+    callback activated();
+    callback hovered();
+    height: item.separator ? 9px : 30px;
+    border-radius: Theme.radius-sm;
+    background: !item.separator && item.enabled && (ta.has-hover || highlighted) ? Theme.hover-fill : transparent;
+    accessible-role: button;
+    accessible-label: item.label;
+    accessible-action-default => { if (!item.separator && item.enabled) { activated(); } }
+    if item.separator: Rectangle { height: 1px; x: 6px; width: parent.width - 12px; background: Theme.separator; }
+    if !item.separator: HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 10px;
+        spacing: 8px;
+        opacity: item.enabled ? 1 : 0.4;
+        Rectangle {
+            width: 16px;
+            if item.checked: Icon { source: @image-url("icons/check.svg"); width: 14px; height: 14px; tint: Theme.accent; }
+            if !item.checked && item.has-icon: Icon { source: item.icon; width: 15px; height: 15px; }
+        }
+        Text {
+            text: item.label;
+            color: item.danger ? Theme.danger-text : Theme.text;
+            font-size: Theme.size-body;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if item.hint != "": Text { text: item.hint; color: Theme.text-3; font-size: Theme.size-caption; vertical-alignment: center; }
+        if item.submenu: Icon { source: @image-url("icons/chevron.svg"); width: 12px; height: 12px; y: (parent.height - self.height) / 2; }
+    }
+    ta := TouchArea {
+        enabled: !item.separator && item.enabled;
+        changed has-hover => { if (self.has-hover) { root.hovered(); } }
+        clicked => { root.activated(); }
+    }
+}
+
+component MenuPanel inherits Rectangle {
+    in property <[MenuEntry]> items;
+    in property <int> open-index: -1;
+    callback activated(int);
+    callback hovered(int);
+    width: 260px;
+    height: col.preferred-height;
+    background: Theme.menu-bg;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.separator-strong;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-offset-y: 8px;
+    col := VerticalLayout {
+        padding: 4px;
+        for it[i] in root.items: MenuRow {
+            item: it;
+            highlighted: i == root.open-index;
+            activated => { root.activated(i); }
+            hovered => { root.hovered(i); }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Task Manager";
+    icon: @image-url("../icons/icon.png");
+    no-frame: true;
+    background: Theme.bg;
+    preferred-width: 1280px;
+    preferred-height: 820px;
+    min-width: 960px;
+    min-height: 600px;
+    default-font-family: "Segoe UI Variable Text";
+    default-font-size: 13px;
+    // Icons-only sidebar when narrow, sooner while the details panel is open.
+    property <bool> compact: self.width < (Procs.panel-open && Shell.page == "processes" ? 1380px : 1100px);
+
+            // Sidebar
+            sidebar := Rectangle {
+                x: 0; y: 0; height: root.height - 32px; width: compact ? 56px : 216px;
+                background: Theme.sidebar;
+                animate width { duration: Theme.dur; }
+                VerticalLayout {
+                    padding: 8px;
+                    padding-top: 12px;
+                    spacing: 4px;
+                    // Brand (drag area)
+                    Rectangle {
+                        height: 40px;
+                        TouchArea {
+                            pointer-event(e) => {
+                                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { Shell.start-drag(); }
+                            }
+                            double-clicked => { Shell.toggle-maximize(); }
+                        }
+                        HorizontalLayout {
+                            padding-left: compact ? 9px : 12px;
+                            spacing: 10px;
+                            Icon {
+                                source: @image-url("icons/app.svg");
+                                width: 20px;
+                                height: 20px;
+                                y: (parent.height - self.height) / 2;
+                                tint: Theme.accent;
+                            }
+                            if !compact: Text {
+                                text: "Task Manager";
+                                color: Theme.text;
+                                font-size: Theme.size-headline;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    Rectangle { height: 8px; }
+                    NavItem { compact: compact; icon: @image-url("icons/list.svg"); text: "Processes"; active: Shell.page == "processes"; clicked => { Shell.navigate("processes"); } }
+                    NavItem { compact: compact; icon: @image-url("icons/chart.svg"); text: "Performance"; active: Shell.page == "performance"; clicked => { Shell.navigate("performance"); } }
+                    NavItem { compact: compact; icon: @image-url("icons/rocket.svg"); text: "Startup apps"; active: Shell.page == "startup"; clicked => { Shell.navigate("startup"); } }
+                    NavItem { compact: compact; icon: @image-url("icons/users.svg"); text: "Users"; active: Shell.page == "users"; clicked => { Shell.navigate("users"); } }
+                    NavItem { compact: compact; icon: @image-url("icons/details.svg"); text: "Details"; active: Shell.page == "details"; clicked => { Shell.navigate("details"); } }
+                    NavItem { compact: compact; icon: @image-url("icons/services.svg"); text: "Services"; active: Shell.page == "services"; clicked => { Shell.navigate("services"); } }
+                    Rectangle {
+                        height: 17px;
+                        Rectangle { height: 1px; x: 8px; width: parent.width - 16px; background: Theme.separator; }
+                    }
+                    NavItem { compact: compact; icon: @image-url("icons/fan.svg"); text: "Fans"; active: Shell.page == "fans"; clicked => { Shell.navigate("fans"); } }
+                    NavItem { compact: compact; icon: @image-url("icons/gauge.svg"); text: "Network limits"; active: Shell.page == "limits"; clicked => { Shell.navigate("limits"); } }
+                    NavItem { compact: compact; icon: @image-url("icons/gamepad.svg"); text: "Game overlay"; active: Shell.page == "overlay"; clicked => { Shell.navigate("overlay"); } }
+                    Rectangle { vertical-stretch: 1; }
+                    NavItem { compact: compact; icon: @image-url("icons/settings.svg"); text: "Settings"; active: Shell.page == "settings"; clicked => { Shell.navigate("settings"); } }
+                }
+            }
+            // Page
+            page-area := Rectangle {
+                x: sidebar.width; y: 0; width: root.width - sidebar.width; height: root.height - 32px;
+                if Shell.loading: Text {
+                    text: "Collecting first sample…";
+                    color: Theme.text-2;
+                    font-size: Theme.size-body;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                if !Shell.loading && Shell.page == "processes": ProcessesPage {
+                    opacity: 0;
+                    init => { self.opacity = 1; }
+                    animate opacity { duration: Theme.dur-fade; }
+                }
+                if !Shell.loading && (Shell.page == "startup" || Shell.page == "users" || Shell.page == "details" || Shell.page == "services"): TablePage {
+                    opacity: 0;
+                    init => { self.opacity = 1; }
+                    animate opacity { duration: Theme.dur-fade; }
+                }
+                if !Shell.loading && Shell.page == "fans": FansPage {
+                    opacity: 0;
+                    init => { self.opacity = 1; }
+                    animate opacity { duration: Theme.dur-fade; }
+                }
+                if !Shell.loading && Shell.page == "limits": LimitsPage {
+                    opacity: 0;
+                    init => { self.opacity = 1; }
+                    animate opacity { duration: Theme.dur-fade; }
+                }
+                if !Shell.loading && Shell.page == "overlay": OverlayPage {
+                    opacity: 0;
+                    init => { self.opacity = 1; }
+                    animate opacity { duration: Theme.dur-fade; }
+                }
+                if !Shell.loading && Shell.page == "settings": SettingsPage {
+                    opacity: 0;
+                    init => { self.opacity = 1; }
+                    animate opacity { duration: Theme.dur-fade; }
+                    interval-options: Shell.interval-options;
+                    interval-index <=> Shell.interval-index;
+                    interval-selected(i) => { Shell.set-interval(i); }
+                }
+                if !Shell.loading && Shell.page == "performance": PerformancePage {
+                    opacity: 0;
+                    init => { self.opacity = 1; }
+                    animate opacity { duration: Theme.dur-fade; }
+                }
+            }
+        // Status bar
+        Rectangle {
+            x: 0; y: root.height - 32px; width: root.width;
+            height: 32px;
+            background: Theme.sidebar;
+            Rectangle { y: 0; height: 1px; background: Theme.separator; }
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 12px;
+                spacing: 20px;
+                Text { text: Shell.status-processes; color: Theme.text-2; font-size: Theme.size-caption; vertical-alignment: center; }
+                Text { text: Shell.status-cpu; color: Theme.text-2; font-size: Theme.size-caption; vertical-alignment: center; }
+                Text { text: Shell.status-mem; color: Theme.text-2; font-size: Theme.size-caption; vertical-alignment: center; }
+                if Shell.status-gpu != "": Text { text: Shell.status-gpu; color: Theme.text-2; font-size: Theme.size-caption; vertical-alignment: center; }
+                if Shell.status-limits != "": Text { text: Shell.status-limits; color: Theme.text-2; font-size: Theme.size-caption; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+                if !Shell.elevated: Text { text: "Not administrator"; color: Theme.text-3; font-size: Theme.size-caption; vertical-alignment: center; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: "Update every"; color: Theme.text-2; font-size: Theme.size-caption; vertical-alignment: center; }
+                    Dropdown {
+                        y: 3px;
+                        height: 26px;
+                        min-width: 72px;
+                        options: Shell.interval-options;
+                        current <=> Shell.interval-index;
+                        selected(i) => { Shell.set-interval(i); }
+                    }
+                }
+                LinkButton {
+                    y: 4px;
+                    text: Shell.paused ? "Resume" : "Pause";
+                    clicked => { Shell.toggle-pause(); }
+                }
+            }
+        }
+
+    // Top edge: drag to move, double-click to maximize.
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width - 138px;
+        height: 30px;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { Shell.start-drag(); }
+        }
+        double-clicked => { Shell.toggle-maximize(); }
+    }
+    HorizontalLayout {
+        x: parent.width - 138px;
+        y: 0;
+        width: 138px;
+        height: 32px;
+        WindowButton { label: "Minimize"; icon: @image-url("icons/win-min.svg"); clicked => { Shell.minimize(); } }
+        WindowButton {
+            label: Shell.maximized ? "Restore" : "Maximize";
+            icon: Shell.maximized ? @image-url("icons/win-restore.svg") : @image-url("icons/win-max.svg");
+            clicked => { Shell.toggle-maximize(); }
+        }
+        WindowButton { label: "Close"; close: true; icon: @image-url("icons/win-close.svg"); clicked => { Shell.close(); } }
+    }
+
+    // Resize borders (the window has no Windows frame).
+    if !Shell.maximized: ResizeEdge { dir: 0; x: 8px; y: 0; width: parent.width - 16px - 138px; height: 4px; mouse-cursor: ns-resize; }
+    if !Shell.maximized: ResizeEdge { dir: 1; x: 8px; y: parent.height - 4px; width: parent.width - 16px; height: 4px; mouse-cursor: ns-resize; }
+    if !Shell.maximized: ResizeEdge { dir: 2; x: parent.width - 4px; y: 32px; width: 4px; height: parent.height - 40px; mouse-cursor: ew-resize; }
+    if !Shell.maximized: ResizeEdge { dir: 3; x: 0; y: 8px; width: 4px; height: parent.height - 16px; mouse-cursor: ew-resize; }
+    if !Shell.maximized: ResizeEdge { dir: 5; x: 0; y: 0; width: 8px; height: 8px; mouse-cursor: nwse-resize; }
+    if !Shell.maximized: ResizeEdge { dir: 6; x: parent.width - 8px; y: parent.height - 8px; width: 8px; height: 8px; mouse-cursor: nwse-resize; }
+    if !Shell.maximized: ResizeEdge { dir: 7; x: 0; y: parent.height - 8px; width: 8px; height: 8px; mouse-cursor: nesw-resize; }
+
+    // ---- Context menu layer
+    if Shell.menu-open: TouchArea {
+        // Click anywhere else closes the menu.
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { Shell.menu-closed(); }
+        }
+    }
+    if Shell.menu-open: FocusScope {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { Shell.menu-closed(); return accept; }
+            reject
+        }
+    }
+    if Shell.menu-open: menu := MenuPanel {
+        x: min(Shell.menu-x, root.width - self.width - 8px);
+        y: min(Shell.menu-y, root.height - self.height - 8px);
+        items: Shell.menu-items;
+        open-index: Shell.submenu-index;
+        opacity: 0;
+        init => { self.opacity = 1; }
+        animate opacity { duration: Theme.dur-fast; }
+        hovered(i) => {
+            Shell.submenu-index = Shell.menu-items[i].submenu ? i : -1;
+        }
+        activated(i) => {
+            if (Shell.menu-items[i].submenu) {
+                Shell.submenu-index = i;
+            } else {
+                Shell.menu-activated(Shell.menu-items[i].id);
+            }
+        }
+    }
+    if Shell.menu-open && Shell.submenu-index >= 0: MenuPanel {
+        width: 200px;
+        // Beside the parent row; flips to the left near the right edge.
+        x: min(Shell.menu-x, root.width - 260px - 8px) + 260px + 200px + 8px > root.width
+            ? min(Shell.menu-x, root.width - 260px - 8px) - 200px - 4px
+            : min(Shell.menu-x, root.width - 260px - 8px) + 256px;
+        y: min(Shell.menu-y, root.height - 300px) + Shell.submenu-index * 30px;
+        items: Shell.submenu-items;
+        activated(i) => { Shell.menu-activated(Shell.submenu-items[i].id); }
+    }
+
+    // ---- Confirmation dialog
+    if Shell.dialog-open: Rectangle {
+        background: Theme.scrim;
+        opacity: 0;
+        init => { self.opacity = 1; }
+        animate opacity { duration: Theme.dur-fade; }
+        TouchArea { clicked => { if (!Shell.dialog-busy) { Shell.dialog-cancel(); } } }
+        dlg := Rectangle {
+            width: 420px;
+            height: dlg-col.preferred-height;
+            background: Theme.surface;
+            border-radius: Theme.radius-lg;
+            border-width: 1px;
+            border-color: Theme.separator-strong;
+            drop-shadow-blur: 48px;
+            drop-shadow-color: Theme.shadow;
+            drop-shadow-offset-y: 16px;
+            TouchArea { }
+            FocusScope {
+                init => { self.focus(); }
+                key-pressed(e) => {
+                    if (e.text == Key.Escape && !Shell.dialog-busy) { Shell.dialog-cancel(); return accept; }
+                    if (e.text == Key.Return && !Shell.dialog-busy) { Shell.dialog-accept(); return accept; }
+                    reject
+                }
+                dlg-col := VerticalLayout {
+                    padding: Theme.space-lg;
+                    spacing: 12px;
+                    Text {
+                        text: Shell.dialog-title;
+                        color: Theme.text;
+                        font-size: 17px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: Shell.dialog-body;
+                        color: Theme.text-2;
+                        font-size: Theme.size-body;
+                        wrap: word-wrap;
+                    }
+                    Rectangle { height: 8px; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: end;
+                        Button { text: "Cancel"; enabled: !Shell.dialog-busy; clicked => { Shell.dialog-cancel(); } }
+                        Button {
+                            text: Shell.dialog-confirm;
+                            variant: Shell.dialog-danger ? "danger" : "primary";
+                            enabled: !Shell.dialog-busy;
+                            clicked => { Shell.dialog-accept(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- Network limit dialog
+    if Shell.limit-open: Rectangle {
+        background: Theme.scrim;
+        opacity: 0;
+        init => { self.opacity = 1; }
+        animate opacity { duration: Theme.dur-fade; }
+        TouchArea { clicked => { if (!Shell.limit-busy) { Shell.limit-cancel(); } } }
+        Rectangle {
+            width: 440px;
+            height: lim-col.preferred-height;
+            background: Theme.surface;
+            border-radius: Theme.radius-lg;
+            border-width: 1px;
+            border-color: Theme.separator-strong;
+            drop-shadow-blur: 48px;
+            drop-shadow-color: Theme.shadow;
+            drop-shadow-offset-y: 16px;
+            TouchArea { }
+            FocusScope {
+                key-pressed(e) => {
+                    if (e.text == Key.Escape && !Shell.limit-busy) { Shell.limit-cancel(); return accept; }
+                    reject
+                }
+                lim-col := VerticalLayout {
+                    padding: Theme.space-lg;
+                    spacing: 14px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Icon { source: @image-url("icons/limit.svg"); width: 18px; height: 18px; y: 3px; tint: Theme.accent; }
+                        Text { text: "Limit network speed"; color: Theme.text; font-size: 17px; font-weight: 600; }
+                    }
+                    Text {
+                        text: "Applies to every running and future " + Shell.limit-app + " process. Limits last until Task Manager closes.";
+                        color: Theme.text-2;
+                        font-size: Theme.size-body;
+                        wrap: word-wrap;
+                    }
+                    LimitLine { label: "Download"; on <=> Shell.limit-down-on; amount <=> Shell.limit-down; unit <=> Shell.limit-down-unit; }
+                    LimitLine { label: "Upload"; on <=> Shell.limit-up-on; amount <=> Shell.limit-up; unit <=> Shell.limit-up-unit; }
+                    Rectangle { height: 4px; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        if Shell.limit-has-current: Button {
+                            text: "Remove limit";
+                            enabled: !Shell.limit-busy;
+                            clicked => { Shell.limit-remove(); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Button { text: "Cancel"; enabled: !Shell.limit-busy; clicked => { Shell.limit-cancel(); } }
+                        Button {
+                            text: "Apply";
+                            variant: "primary";
+                            enabled: !Shell.limit-busy && (Shell.limit-down-on || Shell.limit-up-on);
+                            clicked => { Shell.limit-apply(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- Toast
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: Shell.toast-visible ? parent.height - 48px - self.height : parent.height - 40px - self.height;
+        width: min(toast-text.preferred-width + 32px, 560px);
+        height: 40px;
+        opacity: Shell.toast-visible ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: Theme.dur-fade; }
+        animate y { duration: Theme.dur-enter; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+        background: Theme.menu-bg;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Shell.toast-error ? Theme.danger-text.with-alpha(0.5) : Theme.separator-strong;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-offset-y: 8px;
+        toast-text := Text {
+            text: Shell.toast-text;
+            color: Shell.toast-error ? Theme.danger-text : Theme.text;
+            font-size: Theme.size-body;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+            width: parent.width - 32px;
+        }
+    }
+}

@@ -1,0 +1,309 @@
+// Performance: one tile per resource (CPU, memory, each disk, each network
+// adapter, GPU) and a detail view with charts for the selected one.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { PerfTile, Chart, Metric, BarItem, CoreBar } from "types.slint";
+import { PageHeader, SectionTitle } from "widgets.slint";
+
+export global Perf {
+    in property <[PerfTile]> tiles;
+    in property <string> selected;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <[Chart]> charts;
+    in property <[Metric]> stats;
+    in property <string> bars-title;
+    in property <[BarItem]> bars;
+    in property <[CoreBar]> cores;
+    in property <string> note;
+    callback select(string);
+}
+
+component Tile inherits Rectangle {
+    in property <PerfTile> tile;
+    in property <bool> active;
+    callback clicked();
+    height: 64px;
+    border-radius: Theme.radius;
+    background: active ? Theme.surface-2 : ta.has-hover ? Theme.hover-fill : transparent;
+    border-width: active ? 1px : 0;
+    border-color: Theme.separator-strong;
+    animate background { duration: Theme.dur-fast; }
+    accessible-role: tab;
+    accessible-label: tile.title;
+    accessible-item-selected: active;
+    accessible-action-default => { clicked(); }
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 12px;
+        Rectangle {
+            width: 72px;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: tile.color.with-alpha(0.45);
+            clip: true;
+            Path {
+                width: 100%;
+                height: 100%;
+                viewbox-width: 100;
+                viewbox-height: 100;
+                commands: tile.fill-path;
+                fill: tile.color.with-alpha(0.18);
+                stroke-width: 0;
+            }
+            Path {
+                width: 100%;
+                height: 100%;
+                viewbox-width: 100;
+                viewbox-height: 100;
+                commands: tile.path;
+                stroke: tile.color;
+                stroke-width: 1.5px;
+            }
+            if tile.path2 != "": Path {
+                width: 100%;
+                height: 100%;
+                viewbox-width: 100;
+                viewbox-height: 100;
+                commands: tile.path2;
+                stroke: tile.color2;
+                stroke-width: 1.5px;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text { text: tile.title; color: Theme.text; font-size: Theme.size-body; font-weight: 600; overflow: elide; }
+            Text { text: tile.subtitle; color: Theme.text-2; font-size: Theme.size-caption; overflow: elide; }
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component ChartView inherits VerticalLayout {
+    in property <Chart> chart;
+    spacing: 6px;
+    HorizontalLayout {
+        Text { text: chart.title; color: Theme.text-2; font-size: Theme.size-caption; }
+        Rectangle { horizontal-stretch: 1; }
+        Text { text: chart.max-label; color: Theme.text-3; font-size: Theme.size-caption; }
+    }
+    plot := Rectangle {
+        height: chart.height;
+        border-radius: Theme.radius-sm;
+        border-width: 1px;
+        border-color: Theme.separator;
+        clip: true;
+        // Recessive grid: quarters.
+        for i in 3: Rectangle {
+            y: parent.height * (i + 1) / 4;
+            height: 1px;
+            background: Theme.separator;
+        }
+        Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 100;
+            viewbox-height: 100;
+            commands: chart.fill-path;
+            fill: chart.color.with-alpha(0.16);
+            stroke-width: 0;
+        }
+        Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 100;
+            viewbox-height: 100;
+            commands: chart.path;
+            stroke: chart.color;
+            stroke-width: 2px;
+        }
+        if chart.path2 != "": Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 100;
+            viewbox-height: 100;
+            commands: chart.path2;
+            stroke: chart.color2;
+            stroke-width: 2px;
+        }
+        // Crosshair + tooltip on hover.
+        hover := TouchArea { }
+        property <int> idx: chart.count <= 1 ? 0 : clamp(round(hover.mouse-x / self.width * (chart.count - 1)), 0, chart.count - 1);
+        // Samples are right-aligned: the newest is at the right edge.
+        property <int> offset: chart.count - chart.hover.length;
+        if hover.has-hover && idx >= offset && chart.hover.length > 0: Rectangle {
+            x: idx * parent.width / max(1, chart.count - 1);
+            width: 1px;
+            background: Theme.text-3;
+        }
+        if hover.has-hover && idx >= offset && chart.hover.length > 0: Rectangle {
+            property <length> px: idx * parent.width / max(1, chart.count - 1);
+            x: px + 12px + self.width > parent.width ? px - self.width - 12px : px + 12px;
+            y: 8px;
+            width: tip.preferred-width + 20px;
+            height: tip.preferred-height + 12px;
+            background: Theme.menu-bg;
+            border-radius: Theme.radius-sm;
+            border-width: 1px;
+            border-color: Theme.separator-strong;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: Theme.shadow;
+            tip := Text {
+                text: chart.hover[idx - offset];
+                color: Theme.text;
+                font-size: Theme.size-caption;
+            }
+        }
+    }
+    if chart.legend != "": HorizontalLayout {
+        spacing: 16px;
+        HorizontalLayout {
+            spacing: 6px;
+            Rectangle { width: 10px; height: 10px; y: 3px; border-radius: 2px; background: chart.color; }
+            Text { text: chart.legend; color: Theme.text-2; font-size: Theme.size-caption; }
+        }
+        if chart.legend2 != "": HorizontalLayout {
+            spacing: 6px;
+            Rectangle { width: 10px; height: 10px; y: 3px; border-radius: 2px; background: chart.color2; }
+            Text { text: chart.legend2; color: Theme.text-2; font-size: Theme.size-caption; }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+}
+
+component Stat inherits VerticalLayout {
+    in property <Metric> m;
+    spacing: 2px;
+    Text { text: m.label; color: Theme.text-2; font-size: Theme.size-caption; }
+    Text { text: m.value; color: Theme.text; font-size: 18px; font-weight: 600; overflow: elide; }
+}
+
+component BarView inherits VerticalLayout {
+    in property <BarItem> item;
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 8px;
+        Text { text: item.label; color: Theme.text; font-size: Theme.size-body; overflow: elide; }
+        Text { text: item.sub; color: Theme.text-2; font-size: Theme.size-body; overflow: elide; horizontal-stretch: 1; }
+        Text { text: item.right; color: Theme.text-2; font-size: Theme.size-caption; vertical-alignment: center; }
+    }
+    Rectangle {
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.separator-strong;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(item.value, 0, 1);
+            border-radius: 3px;
+            background: item.color;
+            animate width { duration: Theme.dur; easing: ease-out; }
+        }
+    }
+}
+
+export component PerformancePage inherits VerticalLayout {
+    PageHeader { title: "Performance"; }
+    HorizontalLayout {
+        padding-left: Theme.space-lg;
+        padding-right: Theme.space-lg;
+        padding-bottom: Theme.space-md;
+        spacing: Theme.space-md;
+        vertical-stretch: 1;
+        // Resource list
+        ScrollView {
+            width: 260px;
+            VerticalLayout {
+                spacing: 4px;
+                alignment: start;
+                for t in Perf.tiles: Tile {
+                    tile: t;
+                    active: t.id == Perf.selected;
+                    clicked => { Perf.select(t.id); }
+                }
+                if Perf.note != "": Text {
+                    text: Perf.note;
+                    color: Theme.text-3;
+                    font-size: Theme.size-caption;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        // Detail
+        Rectangle {
+            horizontal-stretch: 1;
+            background: Theme.surface;
+            border-radius: Theme.radius-lg;
+            border-width: 1px;
+            border-color: Theme.separator;
+            clip: true;
+            ScrollView {
+                VerticalLayout {
+                    padding: Theme.space-lg;
+                    spacing: Theme.space-lg;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text { text: Perf.title; color: Theme.text; font-size: Theme.size-title; font-weight: 600; }
+                        Text {
+                            text: Perf.subtitle;
+                            color: Theme.text-2;
+                            font-size: Theme.size-body;
+                            vertical-alignment: bottom;
+                            horizontal-alignment: right;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                    for c in Perf.charts: ChartView { chart: c; }
+                    // Stats in rows of four.
+                    for row[r] in ceil(Perf.stats.length / 4): HorizontalLayout {
+                        spacing: Theme.space-md;
+                        for col in 4: Rectangle {
+                            horizontal-stretch: 1;
+                            height: 44px;
+                            if r * 4 + col < Perf.stats.length: Stat { m: Perf.stats[r * 4 + col]; }
+                        }
+                    }
+                    if Perf.cores.length > 0: VerticalLayout {
+                        spacing: 8px;
+                        SectionTitle { text: "Logical processors"; }
+                        // Per-core grid, up to 8 per row.
+                        for row[r] in ceil(Perf.cores.length / 8): HorizontalLayout {
+                            spacing: 6px;
+                            for col in 8: Rectangle {
+                                horizontal-stretch: 1;
+                                height: 52px;
+                                property <int> i: r * 8 + col;
+                                if i < Perf.cores.length: Rectangle {
+                                    border-radius: Theme.radius-sm;
+                                    background: Theme.surface-2;
+                                    clip: true;
+                                    Rectangle {
+                                        y: parent.height * (1 - clamp(Perf.cores[i].value, 0, 1));
+                                        height: parent.height * clamp(Perf.cores[i].value, 0, 1);
+                                        background: Theme.series-cpu.with-alpha(0.35);
+                                        animate y, height { duration: Theme.dur; easing: ease-out; }
+                                    }
+                                    Text { x: 6px; y: 4px; text: Perf.cores[i].label; color: Theme.text-3; font-size: 11px; }
+                                    Text {
+                                        x: parent.width - self.width - 6px;
+                                        y: parent.height - self.height - 4px;
+                                        text: round(Perf.cores[i].value * 100) + "%";
+                                        color: Theme.text;
+                                        font-size: Theme.size-caption;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if Perf.bars.length > 0: VerticalLayout {
+                        spacing: 12px;
+                        if Perf.bars-title != "": SectionTitle { text: Perf.bars-title; }
+                        for b in Perf.bars: BarView { item: b; }
+                    }
+                }
+            }
+        }
+    }
+}

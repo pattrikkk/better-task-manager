@@ -1,0 +1,62 @@
+// Design tokens. Light/dark and the accent come from Windows (set from Rust);
+// everything else derives from them. Spacing follows a 4/8/16/24/48 rhythm.
+
+export global Theme {
+    in-out property <bool> dark: true;
+    // The accent as Windows shows it on this background.
+    in-out property <color> accent: #4cc2ff;
+    in-out property <color> on-accent: #000000;
+    // Off when Windows' "Animation effects" setting is off.
+    in-out property <bool> motion: true;
+
+    out property <color> bg: dark ? #0b0b0c : #f3f3f3;
+    out property <color> sidebar: dark ? #111113 : #ebebeb;
+    out property <color> surface: dark ? #1c1c1e : #ffffff;
+    out property <color> surface-2: dark ? #232326 : #f9f9f9;
+    out property <color> surface-hover: dark ? #2a2a2e : #f0f0f0;
+    out property <color> separator: dark ? #ffffff12 : #00000012;
+    out property <color> separator-strong: dark ? #ffffff1f : #00000021;
+    out property <color> text: dark ? #f5f5f7 : #1b1b1b;
+    out property <color> text-2: dark ? #a1a1a6 : #5d5d5d;
+    out property <color> text-3: dark ? #6e6e73 : #8b8b8b;
+    out property <color> critical: dark ? #dc3c3d : #c42b1c;
+    out property <color> critical-hover: dark ? #e5504f : #b3261a;
+    out property <color> danger-text: dark ? #ff7b72 : #c42b1c;
+    out property <color> warning: dark ? #fbb315 : #9d5d00;
+    out property <color> good: dark ? #3fb950 : #1a7f37;
+    out property <color> hover-fill: dark ? #ffffff0f : #0000000d;
+    out property <color> press-fill: dark ? #ffffff0a : #00000009;
+    out property <color> row-hover: dark ? #ffffff09 : #00000008;
+    out property <color> scrim: dark ? #00000080 : #0000004d;
+    out property <color> shadow: dark ? #00000073 : #00000029;
+    out property <color> menu-bg: dark ? #28282c : #fcfcfc;
+    out property <color> accent-soft: accent.with-alpha(0.16);
+
+    // Chart series (validated categorical slots per mode).
+    out property <color> series-cpu: dark ? #338ced : #1f6fd1;
+    out property <color> series-mem: dark ? #9887ef : #7a5ccf;
+    out property <color> series-disk: dark ? #00a888 : #00866c;
+    out property <color> series-net: dark ? #d28e05 : #a86d00;
+    out property <color> series-gpu: dark ? #e24d8b : #c4316e;
+    out property <color> series-alt: dark ? #e76624 : #c2531b;
+
+    out property <length> space-xs: 4px;
+    out property <length> space-sm: 8px;
+    out property <length> space-md: 16px;
+    out property <length> space-lg: 24px;
+    out property <length> space-xl: 48px;
+    out property <length> radius-sm: 6px;
+    out property <length> radius: 10px;
+    out property <length> radius-lg: 14px;
+
+    out property <length> size-title: 22px;
+    out property <length> size-headline: 15px;
+    out property <length> size-body: 13px;
+    out property <length> size-caption: 12px;
+
+    // Motion: short and decelerating; exits faster than entrances.
+    out property <duration> dur-fast: motion ? 120ms : 0ms;
+    out property <duration> dur: motion ? 200ms : 0ms;
+    out property <duration> dur-enter: motion ? 280ms : 0ms;
+    out property <duration> dur-fade: 160ms; // fades stay even with motion off
+}

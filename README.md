@@ -1,6 +1,6 @@
 # Task Manager
 
-A task manager for Windows 11 built with Tauri 2, a Rust back end and a React interface.
+A task manager for Windows 11, written in Rust with a native [Slint](https://slint.dev) interface. No web view: the whole app uses about 20 MB of memory.
 
 - **Processes**: Apps, Background and Windows processes, grouped by app, each with its real icon. Search, sorting, heat-tinted CPU, memory, disk and GPU columns.
 - **Right-click menu**: end task, end process tree, set priority, efficiency mode, suspend or resume, **limit network speed**, open file location, search online, properties, go to details.
@@ -14,30 +14,32 @@ A task manager for Windows 11 built with Tauri 2, a Rust back end and a React in
 
 ## Architecture
 
-Rust owns all system access and process operations. React only displays data and sends commands.
+Rust owns all system access and process operations. The interface only lays out data the Rust side has already formatted and sends commands back.
 
 ```
-src-tauri/src/
-  lib.rs              Tauri shell: threads, commands, overlay window, global shortcut
+src/
+  main.rs             Entry point
+  core.rs             Background threads (sampler, sensors, theme) and every command
+  ui/                 The interface glue: turns snapshots into Slint models
+    processes.rs      Processes page, right-click menu, details panel
+    grouping.rs       Apps / Background / Windows sections, helpers grouped under their app
+    perf.rs           Performance page and charts
+    tables.rs         Startup apps, Users, Details, Services
+    tools.rs          Fans, Network limits, Game overlay, Settings, limit dialog, overlay window
+    hotkey.rs         Global overlay shortcut (RegisterHotKey)
+    icons.rs          Process icons, loaded off the interface thread and cached
   engine/             Sampling: CPU, memory, volumes, network, processes, GPU (PDH counters), safety rules
-  win/disks.rs        Per physical disk statistics (IOCTL_DISK_PERFORMANCE), volume mapping
-  win/icons.rs        Executable icons to PNG data URLs
-  win/proc.rs         Priority, efficiency mode, suspend/resume, windows, owners, shell actions
-  win/services.rs     Service list and control
-  win/startup.rs      Run keys + Startup folders, StartupApproved
-  win/users.rs        Signed-in sessions
+  win/                Windows APIs: per-disk statistics, icons, process control, services, startup apps, sessions, theme
   hw.rs               Sensor helper client, fan curves
   netlimit.rs         WinDivert-based per-app rate limiter
   fps.rs              Frames per second from Direct3D present events (ETW)
   settings.rs         Saved settings (overlay, fan modes, window)
-src-tauri/hwhelper/   HwHelper.cs: small .NET Framework process around LibreHardwareMonitorLib
-src/
-  backend.ts          The only bridge to Rust (invoke + events)
-  mock.ts             Sample data for `npm run dev` in a plain browser
-  components/         Pages, virtualized table, context menu, charts, overlay
+ui/                   Slint markup: theme tokens, widgets, one file per page
+hwhelper/             HwHelper.cs: small .NET Framework process around LibreHardwareMonitorLib
 ```
 
-Events: `taskmgr://snapshot` (main window), `taskmgr://sensors`, `taskmgr://overlay` (overlay window).
+The window is drawn by Slint's software renderer. It uses far less memory than the GPU renderer
+(about 20 MB against about 170 MB, because the OpenGL driver alone takes over 100 MB) and it only redraws what changed.
 
 ### Safety
 - Every action that changes a process (end, priority, efficiency, suspend) is re-checked in Rust against the PID **and** its start time, so a reused PID is never touched.
@@ -47,10 +49,10 @@ Events: `taskmgr://snapshot` (main window), `taskmgr://sensors`, `taskmgr://over
 - Network limits live only in memory. With no limits set, the packet driver is closed and traffic is untouched.
 
 ### Administrator rights
-Release builds ask for administrator rights at start, like Windows Task Manager. Fan control, motherboard sensors, the network limiter, the FPS counter and controlling elevated processes need them. `tauri dev` builds run unelevated, and those features say so.
+Release builds ask for administrator rights at start, like Windows Task Manager. Fan control, motherboard sensors, the network limiter, the FPS counter and controlling elevated processes need them. Debug builds, and release builds made with `TM_NO_ADMIN=1` set, run unelevated, and those features say so.
 
 ### Third-party components (downloaded, not committed)
-`scripts/fetch-deps.ps1` puts these in `src-tauri/resources/`, and the installer bundles them:
+`scripts/fetch-deps.ps1` puts these in `resources/`, and `scripts/package.ps1` copies them next to the app:
 
 | Component | Used for | License |
 |---|---|---|
@@ -73,20 +75,19 @@ The script also compiles `HwHelper.exe` with the .NET Framework compiler that sh
 ## Prerequisites
 - Rust (stable, MSVC toolchain): `winget install Rustlang.Rustup`
 - Visual Studio 2022 Build Tools with "Desktop development with C++"
-- Node.js 20+, WebView2 (included in Windows 11)
 
 If the project sits in a deeply nested folder, the MSVC linker can fail with `LNK1104` (path over 260 characters).
 Point Cargo at a short build folder: `$env:CARGO_TARGET_DIR = "C:\build\task-manager"`.
 
 ## Build and run
 ```
-npm install
 powershell -ExecutionPolicy Bypass -File scripts/fetch-deps.ps1   # sensors helper, WinDivert, PawnIO
-npm run tauri dev          # the desktop app (unelevated)
-npm run dev                # interface only, in a browser, with sample data
-cd src-tauri && cargo test # unit tests (some read this PC's live state)
-npm run tauri build        # installers (NSIS + MSI) in <target>/release/bundle
+cargo run                  # the app, unelevated (debug build)
+cargo test                 # unit tests (some read this PC's live state)
+powershell -ExecutionPolicy Bypass -File scripts/package.ps1      # release build + portable folder and zip in release/
 ```
+
+The packaged folder holds `task-manager.exe` and its `resources` folder. Run the exe from there; it needs nothing installed.
 
 ## Known limits
 - The overlay draws over games in windowed or borderless mode. Exclusive fullscreen games draw over every window.
@@ -95,5 +96,11 @@ npm run tauri build        # installers (NSIS + MSI) in <target>/release/bundle
 - Running Task Manager's fan control and another fan tool (such as FanControl) at the same time makes them fight over the fans.
 
 ## Footprint
-On an i5-10400F with about 310 processes, one full sample takes about 20 ms. Run `cargo test --release sample_cost -- --ignored --nocapture`
-with `TM_NO_ADMIN=1` set in `src-tauri` to time each part.
+Measured on an i5-10400F with about 260 processes, release build, window open on the Processes page:
+
+| | Private memory | CPU |
+|---|---|---|
+| task-manager.exe | about 20 MB | about 1% |
+| HwHelper.exe (sensors) | about 14 MB | |
+
+One full sample takes about 20 ms. Run `cargo test --release sample_cost -- --ignored --nocapture` with `TM_NO_ADMIN=1` set to time each part.

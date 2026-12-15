@@ -1,0 +1,590 @@
+// Fans, Network limits, Game overlay and Settings pages, plus the overlay
+// window itself.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FanCard, Sensor, BannerData, LimitRow, Toggle, OverlayLine } from "types.slint";
+import { Icon, ProcIcon, Button, LinkButton, CheckBox, Toggle as Switch, Slider, Dropdown, Segmented, Card, Banner, PageHeader, SectionTitle } from "widgets.slint";
+
+// ------------------------------------------------------------------ fans
+
+export global Fans {
+    in property <[BannerData]> banners;
+    in property <[FanCard]> cards;
+    in property <[string]> sensor-options;
+    in property <string> empty-text;
+    in property <[Sensor]> temps;
+    in property <[Sensor]> speeds;
+    callback banner-action(string);
+    callback set-mode(string, int);
+    callback fixed-changed(string, float);
+    callback fixed-commit(string, float);
+    callback set-sensor(string, int);
+    callback preset(string, string);
+    callback point-moved(string, int, float, float);
+    callback curve-commit(string);
+}
+
+component Note inherits HorizontalLayout {
+    in property <string> text;
+    spacing: 8px;
+    Icon { source: @image-url("icons/info.svg"); width: 14px; height: 14px; tint: Theme.text-3; }
+    Text { text: root.text; color: Theme.text-2; font-size: Theme.size-caption; wrap: word-wrap; horizontal-stretch: 1; }
+}
+
+component CurveEditor inherits Rectangle {
+    in property <FanCard> card;
+    height: 170px;
+    border-radius: Theme.radius-sm;
+    background: Theme.surface-2;
+    clip: true;
+    // Plot area inside axis labels.
+    property <length> pl: 32px;
+    property <length> pr: 10px;
+    property <length> pt: 10px;
+    property <length> pb: 22px;
+    property <length> pw: self.width - pl - pr;
+    property <length> ph: self.height - pt - pb;
+    for i in 5: Rectangle {
+        x: pl;
+        y: pt + ph * i / 4;
+        width: pw;
+        height: 1px;
+        background: Theme.separator;
+    }
+    for i in 5: Text {
+        x: 4px;
+        y: pt + ph * i / 4 - 7px;
+        text: (100 - i * 25) + "%";
+        color: Theme.text-3;
+        font-size: 10px;
+    }
+    for i in 5: Text {
+        x: pl + pw * i / 4 - 12px;
+        y: root.height - 16px;
+        width: 24px;
+        horizontal-alignment: center;
+        text: (20 + i * 20) + "°";
+        color: Theme.text-3;
+        font-size: 10px;
+    }
+    Path {
+        x: pl;
+        y: pt;
+        width: pw;
+        height: ph;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: card.path;
+        stroke: Theme.accent;
+        stroke-width: 2px;
+    }
+    // Current temperature marker.
+    if card.has-temp: Rectangle {
+        x: pl + pw * card.temp-x;
+        y: pt;
+        width: 1px;
+        height: ph;
+        background: Theme.warning;
+    }
+    if card.has-temp: Text {
+        x: min(pl + pw * card.temp-x + 4px, root.width - self.width - 4px);
+        y: pt + 2px;
+        text: card.temp-label;
+        color: Theme.warning;
+        font-size: 11px;
+    }
+    for p[i] in card.points: Rectangle {
+        x: pl + pw * p.x - 7px;
+        y: pt + ph * (1 - p.y) - 7px;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: drag.pressed || drag.has-hover ? Theme.accent : Theme.surface;
+        border-width: 2px;
+        border-color: Theme.accent;
+        accessible-role: slider;
+        accessible-label: "Curve point " + (i + 1);
+        drag := TouchArea {
+            mouse-cursor: move;
+            moved => {
+                if (self.pressed) {
+                    let nx = clamp((parent.x + self.mouse-x - pl) / pw, 0, 1);
+                    let ny = clamp(1 - (parent.y + self.mouse-y - pt) / ph, 0, 1);
+                    Fans.point-moved(card.id, i, nx, ny);
+                }
+            }
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.up) { Fans.curve-commit(card.id); }
+            }
+        }
+    }
+}
+
+component FanCardView inherits Rectangle {
+    in property <FanCard> card;
+    background: Theme.surface-2;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.separator;
+    height: col.preferred-height;
+    col := VerticalLayout {
+        padding: Theme.space-md;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                spacing: 2px;
+                horizontal-stretch: 1;
+                Text { text: card.name; color: Theme.text; font-size: Theme.size-body; font-weight: 600; overflow: elide; }
+                Text {
+                    text: card.duty + (card.rpm != "" ? " · " + card.rpm : "") + (card.applying ? " · applying…" : "");
+                    color: Theme.text-2;
+                    font-size: Theme.size-caption;
+                }
+            }
+            Segmented {
+                options: ["Auto", "Fixed", "Curve"];
+                current: card.mode;
+                selected(i) => { Fans.set-mode(card.id, i); }
+            }
+        }
+        if card.mode == 1: HorizontalLayout {
+            spacing: 12px;
+            Text { text: "Speed"; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+            Slider {
+                horizontal-stretch: 1;
+                minimum: 0;
+                maximum: 100;
+                step: 1;
+                value: card.fixed;
+                changed(v) => { Fans.fixed-changed(card.id, v); }
+                released(v) => { Fans.fixed-commit(card.id, v); }
+            }
+            Text { text: round(card.fixed) + "%"; color: Theme.text; font-size: Theme.size-body; width: 40px; horizontal-alignment: right; vertical-alignment: center; }
+        }
+        if card.mode == 2: HorizontalLayout {
+            spacing: 8px;
+            Text { text: "Follow"; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+            Dropdown {
+                horizontal-stretch: 1;
+                options: Fans.sensor-options;
+                current: max(0, card.sensor-index);
+                selected(i) => { Fans.set-sensor(card.id, i); }
+            }
+            for p in ["Silent", "Balanced", "Performance"]: Button {
+                text: p;
+                variant: "subtle";
+                min-width: 0;
+                clicked => { Fans.preset(card.id, p); }
+            }
+        }
+        if card.mode == 2: CurveEditor { card: card; }
+    }
+}
+
+component SensorTable inherits VerticalLayout {
+    in property <[Sensor]> rows;
+    in property <string> empty;
+    spacing: 0;
+    if rows.length == 0: Text { text: root.empty; color: Theme.text-2; font-size: Theme.size-body; }
+    if rows.length > 0: HorizontalLayout {
+        padding-bottom: 6px;
+        Text { text: "Sensor"; color: Theme.text-2; font-size: Theme.size-caption; horizontal-stretch: 1; }
+        Text { text: "Now"; color: Theme.text-2; font-size: Theme.size-caption; width: 72px; horizontal-alignment: right; }
+        Text { text: "Min"; color: Theme.text-2; font-size: Theme.size-caption; width: 64px; horizontal-alignment: right; }
+        Text { text: "Max"; color: Theme.text-2; font-size: Theme.size-caption; width: 64px; horizontal-alignment: right; }
+    }
+    for r in rows: Rectangle {
+        height: 30px;
+        Rectangle { y: 0; height: 1px; background: Theme.separator; }
+        HorizontalLayout {
+            Text { text: r.hw + " · "; color: Theme.text-3; font-size: Theme.size-body; vertical-alignment: center; }
+            Text { text: r.label; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            Text { text: r.value; color: Theme.text; font-size: Theme.size-body; width: 72px; horizontal-alignment: right; vertical-alignment: center; }
+            Text { text: r.min; color: Theme.text-3; font-size: Theme.size-body; width: 64px; horizontal-alignment: right; vertical-alignment: center; }
+            Text { text: r.max; color: Theme.text-3; font-size: Theme.size-body; width: 64px; horizontal-alignment: right; vertical-alignment: center; }
+        }
+    }
+}
+
+export component FansPage inherits VerticalLayout {
+    PageHeader { title: "Fans & temperatures"; }
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            padding-left: Theme.space-lg;
+            padding-right: Theme.space-lg;
+            padding-bottom: Theme.space-lg;
+            spacing: Theme.space-md;
+            for b in Fans.banners: Banner {
+                kind: b.kind;
+                title: b.title;
+                text: b.text;
+                if b.button != "": HorizontalLayout {
+                    padding-top: 8px;
+                    alignment: start;
+                    Button {
+                        text: b.button;
+                        variant: "primary";
+                        enabled: !b.busy;
+                        clicked => { Fans.banner-action(b.id); }
+                    }
+                }
+            }
+            Card {
+                height: fan-col.preferred-height;
+                fan-col := VerticalLayout {
+                    padding: Theme.space-lg;
+                    spacing: Theme.space-md;
+                    Text { text: "Fan control"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; }
+                    if Fans.cards.length == 0: Text { text: Fans.empty-text; color: Theme.text-2; font-size: Theme.size-body; wrap: word-wrap; }
+                    for c in Fans.cards: FanCardView { card: c; }
+                    Note { text: "Fans return to Auto (BIOS control) whenever Task Manager closes. A curve whose temperature sensor disappears runs its fan at 100%."; }
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-md;
+                alignment: stretch;
+                Card {
+                    horizontal-stretch: 1;
+                    height: max(t-col.preferred-height, s-col.preferred-height);
+                    t-col := VerticalLayout {
+                        padding: Theme.space-lg;
+                        spacing: 12px;
+                        alignment: start;
+                        Text { text: "Temperatures"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; }
+                        SensorTable { rows: Fans.temps; empty: "No temperature sensors yet."; }
+                    }
+                }
+                Card {
+                    horizontal-stretch: 1;
+                    height: max(t-col.preferred-height, s-col.preferred-height);
+                    s-col := VerticalLayout {
+                        padding: Theme.space-lg;
+                        spacing: 12px;
+                        alignment: start;
+                        Text { text: "Fan speeds"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; }
+                        SensorTable { rows: Fans.speeds; empty: "No fan speed sensors yet."; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// --------------------------------------------------------- network limits
+
+export global Limits {
+    in property <[LimitRow]> rows;
+    in property <string> error;
+    callback edit(string);
+    callback remove(string);
+}
+
+export component LimitsPage inherits VerticalLayout {
+    PageHeader { title: "Network limits"; subtitle: Limits.rows.length > 0 ? Limits.rows.length + " limited" : ""; }
+    VerticalLayout {
+        padding-left: Theme.space-lg;
+        padding-right: Theme.space-lg;
+        padding-bottom: Theme.space-lg;
+        spacing: Theme.space-md;
+        vertical-stretch: 1;
+        if Limits.error != "": Banner { kind: "error"; text: Limits.error; }
+        Card {
+            vertical-stretch: 1;
+            if Limits.rows.length == 0: VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                Icon { source: @image-url("icons/limit.svg"); width: 40px; height: 40px; tint: Theme.text-3; x: (parent.width - self.width) / 2; }
+                Text { text: "No limits yet."; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; horizontal-alignment: center; }
+                Text {
+                    text: "Right-click any app on the Processes page and choose Limit network speed…";
+                    color: Theme.text-2;
+                    font-size: Theme.size-body;
+                    horizontal-alignment: center;
+                }
+            }
+            if Limits.rows.length > 0: VerticalLayout {
+                padding: Theme.space-md;
+                alignment: start;
+                HorizontalLayout {
+                    padding-bottom: 8px;
+                    spacing: 8px;
+                    Text { text: "App"; color: Theme.text-2; font-size: Theme.size-caption; horizontal-stretch: 1; }
+                    for h in ["Processes", "Download limit", "Download now", "Upload limit", "Upload now", "Dropped"]: Text {
+                        text: h;
+                        width: 104px;
+                        color: Theme.text-2;
+                        font-size: Theme.size-caption;
+                        horizontal-alignment: right;
+                    }
+                    Rectangle { width: 130px; }
+                }
+                for r in Limits.rows: Rectangle {
+                    height: 40px;
+                    Rectangle { y: 0; height: 1px; background: Theme.separator; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        HorizontalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 8px;
+                            ProcIcon { y: (parent.height - self.height) / 2; icon: r.icon; has-icon: r.has-icon; letter: r.letter; tile: r.tile; }
+                            Text { text: r.app; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; overflow: elide; }
+                        }
+                        for v in [r.processes, r.down-limit, r.down-rate, r.up-limit, r.up-rate, r.dropped]: Text {
+                            text: v;
+                            width: 104px;
+                            color: Theme.text;
+                            font-size: Theme.size-body;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                        HorizontalLayout {
+                            width: 130px;
+                            alignment: end;
+                            spacing: 4px;
+                            LinkButton { y: 8px; text: "Edit"; clicked => { Limits.edit(r.app); } }
+                            LinkButton { y: 8px; text: "Remove"; tone: Theme.danger-text; clicked => { Limits.remove(r.app); } }
+                        }
+                    }
+                }
+            }
+        }
+        Note { text: "Limits use the WinDivert packet driver and need administrator rights. Traffic to this PC itself (loopback) is never limited. Dropping packets over the limit is how TCP apps learn to slow down, so short bursts above the limit are normal."; }
+    }
+}
+
+// ----------------------------------------------------------- game overlay
+
+export global OverlayCfg {
+    in property <[Toggle]> metrics;
+    in property <int> position;
+    in property <float> scale: 1;
+    in property <float> opacity: 0.6;
+    in property <string> hotkey;
+    in-out property <bool> recording;
+    in property <bool> visible;
+    callback toggle-metric(string);
+    callback set-position(int);
+    callback set-scale(float);
+    callback set-opacity(float);
+    // Key text and modifiers while recording a shortcut.
+    callback hotkey-pressed(string, bool, bool, bool);
+    callback toggle-visible();
+}
+
+export component OverlayPage inherits VerticalLayout {
+    PageHeader {
+        title: "Game overlay";
+        Button {
+            y: (parent.height - self.height) / 2;
+            text: OverlayCfg.visible ? "Hide overlay" : "Show overlay";
+            variant: OverlayCfg.visible ? "default" : "primary";
+            clicked => { OverlayCfg.toggle-visible(); }
+        }
+    }
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            padding-left: Theme.space-lg;
+            padding-right: Theme.space-lg;
+            padding-bottom: Theme.space-lg;
+            spacing: Theme.space-md;
+            HorizontalLayout {
+                spacing: Theme.space-md;
+                Card {
+                    horizontal-stretch: 1;
+                    height: max(show-col.preferred-height, look-col.preferred-height);
+                    show-col := VerticalLayout {
+                        padding: Theme.space-lg;
+                        spacing: 6px;
+                        alignment: start;
+                        Text { text: "Show"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; }
+                        Rectangle { height: 6px; }
+                        for m in OverlayCfg.metrics: CheckBox {
+                            text: m.label;
+                            checked: m.on;
+                            toggled => { OverlayCfg.toggle-metric(m.id); }
+                        }
+                    }
+                }
+                Card {
+                    horizontal-stretch: 1;
+                    height: max(show-col.preferred-height, look-col.preferred-height);
+                    look-col := VerticalLayout {
+                        padding: Theme.space-lg;
+                        spacing: 14px;
+                        alignment: start;
+                        Text { text: "Look"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text { text: "Position"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Dropdown {
+                                horizontal-stretch: 1;
+                                options: ["Top left", "Top right", "Bottom left", "Bottom right"];
+                                current: OverlayCfg.position;
+                                selected(i) => { OverlayCfg.set-position(i); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text { text: "Size"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Slider {
+                                horizontal-stretch: 1;
+                                minimum: 0.75;
+                                maximum: 1.75;
+                                step: 0.25;
+                                value: OverlayCfg.scale;
+                                released(v) => { OverlayCfg.set-scale(v); }
+                            }
+                            Text { text: round(OverlayCfg.scale * 100) + "%"; width: 44px; color: Theme.text; font-size: Theme.size-body; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text { text: "Opacity"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Slider {
+                                horizontal-stretch: 1;
+                                minimum: 0.4;
+                                maximum: 1;
+                                step: 0.05;
+                                value: OverlayCfg.opacity;
+                                released(v) => { OverlayCfg.set-opacity(v); }
+                            }
+                            Text { text: round(OverlayCfg.opacity * 100) + "%"; width: 44px; color: Theme.text; font-size: Theme.size-body; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text { text: "Shortcut"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            hk := FocusScope {
+                                horizontal-stretch: 1;
+                                height: 32px;
+                                key-pressed(e) => {
+                                    if (!OverlayCfg.recording) { return reject; }
+                                    if (e.text == Key.Escape) { OverlayCfg.recording = false; return accept; }
+                                    OverlayCfg.hotkey-pressed(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift);
+                                    accept
+                                }
+                                focus-changed-event => {
+                                    if (!self.has-focus) { OverlayCfg.recording = false; }
+                                }
+                                Button {
+                                    text: OverlayCfg.recording ? "Press keys…" : OverlayCfg.hotkey;
+                                    variant: OverlayCfg.recording ? "primary" : "default";
+                                    clicked => {
+                                        OverlayCfg.recording = true;
+                                        hk.focus();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Note { text: "The overlay works over games in windowed or borderless mode. Exclusive fullscreen games draw over every other window, so switch them to borderless. FPS is counted for DirectX games (9 to 12) and needs administrator rights."; }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- settings
+
+export global SettingsCfg {
+    in property <bool> always-on-top;
+    in property <string> admin-text;
+    in property <string> version;
+    callback set-always-on-top(bool);
+}
+
+export component SettingsPage inherits VerticalLayout {
+    in property <[string]> interval-options;
+    in-out property <int> interval-index;
+    callback interval-selected(int);
+    PageHeader { title: "Settings"; }
+    VerticalLayout {
+        padding-left: Theme.space-lg;
+        padding-right: Theme.space-lg;
+        spacing: Theme.space-md;
+        alignment: start;
+        vertical-stretch: 1;
+        Card {
+            height: set-col.preferred-height;
+            set-col := VerticalLayout {
+                padding: Theme.space-lg;
+                spacing: 16px;
+                HorizontalLayout {
+                    Text { text: "Update speed"; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; }
+                    Dropdown {
+                        width: 140px;
+                        options: root.interval-options;
+                        current <=> root.interval-index;
+                        selected(i) => { root.interval-selected(i); }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.separator; }
+                HorizontalLayout {
+                    Text { text: "Always on top"; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; }
+                    Switch {
+                        checked: SettingsCfg.always-on-top;
+                        toggled(v) => { SettingsCfg.set-always-on-top(v); }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.separator; }
+                HorizontalLayout {
+                    Text { text: "Administrator"; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: SettingsCfg.admin-text; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                }
+                Rectangle { height: 1px; background: Theme.separator; }
+                HorizontalLayout {
+                    Text { text: "Theme"; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: "Follows Windows (light or dark mode and accent color)"; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                }
+            }
+        }
+        Text { text: SettingsCfg.version; color: Theme.text-3; font-size: Theme.size-caption; }
+    }
+}
+
+// ----------------------------------------------------------- overlay window
+
+export component OverlayWindow inherits Window {
+    in property <[OverlayLine]> lines;
+    in property <float> ui-scale: 1;
+    title: "Task Manager overlay";
+    no-frame: true;
+    always-on-top: true;
+    background: #0a0a0c;
+    width: 210px * ui-scale;
+    height: (16px + 23px * max(1, lines.length)) * ui-scale;
+    VerticalLayout {
+        padding: 8px * root.ui-scale;
+        padding-left: 12px * root.ui-scale;
+        padding-right: 12px * root.ui-scale;
+        for l in root.lines: HorizontalLayout {
+            height: 23px * root.ui-scale;
+            spacing: 8px * root.ui-scale;
+            Text {
+                text: l.key;
+                width: 44px * root.ui-scale;
+                color: #a1a1a6;
+                font-size: 12px * root.ui-scale;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            Text {
+                text: l.value;
+                color: l.tone == 1 ? #3fb950 : l.tone == 2 ? #fbb315 : #f5f5f7;
+                font-size: 15px * root.ui-scale;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            Text {
+                text: l.extra;
+                horizontal-stretch: 1;
+                color: l.tone >= 2 ? #fbb315 : #a1a1a6;
+                font-size: 12px * root.ui-scale;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}

@@ -1,0 +1,66 @@
+[package]
+name = "task-manager"
+version = "0.3.0"
+description = "A Windows task manager"
+edition = "2021"
+
+[[bin]]
+name = "task-manager"
+path = "src/main.rs"
+
+[build-dependencies]
+slint-build = "1.19"
+embed-resource = "3"
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = [
+  "std",
+  "compat-1-2",
+  "backend-winit",
+  "renderer-software",
+  "software-renderer-path",
+  "software-renderer-systemfonts",
+  "accessibility",
+  "raw-window-handle-06",
+  "unstable-winit-030",
+] }
+raw-window-handle = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Minor version pinned: sysinfo changes its API between minor releases.
+sysinfo = "0.33"
+winreg = "0.55"
+ferrisetw = "1.2"
+
+[dependencies.windows]
+version = "0.61"
+features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_Ioctl",
+  "Win32_System_Threading",
+  "Win32_System_ProcessStatus",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_Services",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Com",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_Networking_WinSock",
+  "Win32_Graphics_Gdi",
+  "Win32_Graphics_Dwm",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_Globalization",
+  "Win32_System_Time",
+]
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+# Unwinding stays on: the sampler recovers from a panic instead of stopping.

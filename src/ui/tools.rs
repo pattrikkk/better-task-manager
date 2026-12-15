@@ -1,0 +1,682 @@
+//! Fans, Network limits, Game overlay and Settings pages, the limit dialog,
+//! the overlay window and its global shortcut.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+
+use super::{format, icons, perf, Ui};
+use crate::core::{OverlayPayload, SensorsPayload};
+use crate::hw::{FanMode, Hardware, Sensor as HwSensor};
+use crate::settings::OverlaySettings;
+use crate::{
+    BannerData, CurvePoint, FanCard, Fans, LimitRow, Limits, OverlayCfg, OverlayLine, OverlayWindow, Sensor, SettingsCfg, Shell,
+    Toggle,
+};
+
+const T_MIN: f32 = 20.0;
+const T_MAX: f32 = 100.0;
+
+const PRESETS: [(&str, [[f32; 2]; 5]); 3] = [
+    ("Silent", [[30.0, 20.0], [50.0, 30.0], [65.0, 45.0], [78.0, 70.0], [88.0, 100.0]]),
+    ("Balanced", [[30.0, 30.0], [50.0, 40.0], [62.0, 55.0], [74.0, 80.0], [85.0, 100.0]]),
+    ("Performance", [[30.0, 45.0], [45.0, 55.0], [58.0, 70.0], [70.0, 90.0], [80.0, 100.0]]),
+];
+
+pub const METRICS: [(&str, &str); 8] = [
+    ("fps", "Frames per second"),
+    ("cpu", "CPU usage"),
+    ("cpuTemp", "CPU temperature"),
+    ("gpu", "GPU usage"),
+    ("gpuTemp", "GPU temperature"),
+    ("vram", "GPU memory"),
+    ("ram", "Memory"),
+    ("net", "Network"),
+];
+
+const POSITIONS: [&str; 4] = ["topLeft", "topRight", "bottomLeft", "bottomRight"];
+
+fn kind_label(kind: &str) -> &str {
+    match kind {
+        "Cpu" => "Processor",
+        "GpuAmd" | "GpuNvidia" | "GpuIntel" => "Graphics",
+        "SuperIO" | "Motherboard" => "Motherboard",
+        "Storage" => "Storage",
+        "Memory" => "Memory",
+        "Cooler" => "Cooler",
+        "EmbeddedController" => "Embedded controller",
+        k => k,
+    }
+}
+
+// ------------------------------------------------------------------ fans
+
+/// The RPM sensor that belongs to a control (LibreHardwareMonitor numbers them alike).
+fn fan_for<'a>(hw: &'a Hardware, control: &HwSensor) -> Option<&'a HwSensor> {
+    let n = control.id.rsplit('/').next()?;
+    hw.sensors.iter().find(|s| s.kind == "Fan" && s.id.rsplit('/').next() == Some(n))
+}
+
+fn temps(hw: &[Hardware]) -> Vec<(&Hardware, &HwSensor)> {
+    hw.iter()
+        .flat_map(|h| h.sensors.iter().filter(|s| s.kind == "Temperature" && s.value.is_some()).map(move |s| (h, s)))
+        .collect()
+}
+
+fn curve_path(points: &[[f32; 2]]) -> String {
+    let mut pts = points.to_vec();
+    pts.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let mut out = String::new();
+    for (i, [t, v]) in pts.iter().enumerate() {
+        let x = (t - T_MIN) / (T_MAX - T_MIN) * 100.0;
+        let y = 100.0 - v;
+        out.push_str(&format!("{}{x:.2} {y:.2} ", if i == 0 { "M " } else { "L " }));
+    }
+    out
+}
+
+fn mode_of(ui: &Ui, id: &str) -> FanMode {
+    let st = ui.st.borrow();
+    st.fan_edits.get(id).cloned().or_else(|| st.sensors.fans.get(id).cloned()).unwrap_or(FanMode::Auto)
+}
+
+pub fn refresh_fans(ui: &Rc<Ui>) {
+    let w = ui.window();
+    let g = w.global::<Fans>();
+    let st = ui.st.borrow();
+    let sensors = st.sensors.clone();
+    let installing = st.installing_pawnio;
+    let snap = st.snap.clone();
+    drop(st);
+    let SensorsPayload { status, hardware, fans } = &sensors;
+    let fancontrol = snap.as_ref().is_some_and(|s| s.processes.iter().any(|p| p.name.eq_ignore_ascii_case("fancontrol.exe")));
+
+    let mut banners = vec![];
+    if status.state.is_empty() {
+        // Helper not started yet.
+    } else if !status.elevated {
+        banners.push(BannerData {
+            id: "".into(),
+            kind: "warn".into(),
+            title: "Not running as administrator.".into(),
+            text: "Temperatures and fan control on the motherboard need administrator rights. The installed app always starts as administrator.".into(),
+            button: SharedString::new(),
+            busy: false,
+        });
+    } else if !status.pawnio_installed {
+        banners.push(BannerData {
+            id: "pawnio".into(),
+            kind: "warn".into(),
+            title: "The PawnIO driver is not installed.".into(),
+            text: "It lets Task Manager read the motherboard's sensor chip and set fan speeds. It is open source and signed by its author (namazso).".into(),
+            button: if installing { "Installing…".into() } else { "Install PawnIO".into() },
+            busy: installing,
+        });
+    }
+    if fancontrol && !fans.is_empty() {
+        banners.push(BannerData {
+            id: "".into(),
+            kind: "warn".into(),
+            title: "FanControl is running.".into(),
+            text: "Two programs setting the same fans will fight over them. Close FanControl, or set every fan here to Auto.".into(),
+            button: SharedString::new(),
+            busy: false,
+        });
+    }
+    if status.state == "error" || status.state == "missing" {
+        banners.push(BannerData {
+            id: if status.state == "error" { "retry".into() } else { "".into() },
+            kind: "error".into(),
+            title: SharedString::new(),
+            text: status.error.clone().unwrap_or_default().into(),
+            button: if status.state == "error" { "Retry".into() } else { SharedString::new() },
+            busy: false,
+        });
+    }
+
+    let temp_list = temps(hardware);
+    let sensor_ids: Vec<String> = temp_list.iter().map(|(_, s)| s.id.clone()).collect();
+    let sensor_options: Vec<SharedString> = temp_list.iter().map(|(h, s)| format!("{} · {}", kind_label(&h.kind), s.name).into()).collect();
+
+    let mut cards = vec![];
+    for h in hardware.iter() {
+        for c in h.sensors.iter().filter(|s| s.control.is_some()) {
+            let mode = mode_of(ui, &c.id);
+            let rpm = fan_for(h, c).and_then(|r| r.value);
+            let software = c.control.as_ref().is_some_and(|ci| ci.mode == "Software");
+            let (mode_i, fixed, sensor_index, points, path, temp_x, temp_label, has_temp) = match &mode {
+                FanMode::Auto => (0, c.value.unwrap_or(50.0), -1, vec![], String::new(), 0.0, String::new(), false),
+                FanMode::Fixed { percent } => (1, *percent, -1, vec![], String::new(), 0.0, String::new(), false),
+                FanMode::Curve { sensor, points } => {
+                    let idx = sensor_ids.iter().position(|x| x == sensor).map(|i| i as i32).unwrap_or(-1);
+                    let cur = temp_list.iter().find(|(_, s)| &s.id == sensor).and_then(|(_, s)| s.value);
+                    let pts = points
+                        .iter()
+                        .map(|[t, v]| CurvePoint { x: (t - T_MIN) / (T_MAX - T_MIN), y: v / 100.0 })
+                        .collect::<Vec<_>>();
+                    let label = cur
+                        .map(|t| format!("{} → {:.0}%", format::temp(t), crate::hw::curve_value(points, t)))
+                        .unwrap_or_default();
+                    (
+                        2,
+                        0.0,
+                        idx,
+                        pts,
+                        curve_path(points),
+                        cur.map(|t| ((t - T_MIN) / (T_MAX - T_MIN)).clamp(0.0, 1.0)).unwrap_or(0.0),
+                        label,
+                        cur.is_some(),
+                    )
+                }
+            };
+            cards.push(FanCard {
+                id: c.id.clone().into(),
+                name: format!("{} · {}", kind_label(&h.kind), c.name).into(),
+                hw: h.name.clone().into(),
+                rpm: rpm.map(|r| format!("{} RPM", r.round())).unwrap_or_default().into(),
+                duty: c.value.map(|v| format!("{}%", v.round())).unwrap_or_else(|| "—".into()).into(),
+                applying: mode_i != 0 && !software,
+                mode: mode_i,
+                fixed,
+                sensor_index,
+                points: ModelRc::new(VecModel::from(points)),
+                path: path.into(),
+                temp_x,
+                temp_label: temp_label.into(),
+                has_temp,
+            });
+        }
+    }
+
+    let sensor_row = |h: &Hardware, s: &HwSensor, unit: &dyn Fn(Option<f32>) -> String| Sensor {
+        label: s.name.clone().into(),
+        hw: kind_label(&h.kind).into(),
+        value: unit(s.value).into(),
+        min: unit(s.min).into(),
+        max: unit(s.max).into(),
+    };
+    let t_unit = |v: Option<f32>| v.map(format::temp).unwrap_or_else(|| "—".into());
+    let r_unit = |v: Option<f32>| v.map(|r| format!("{} RPM", r.round())).unwrap_or_else(|| "—".into());
+    let temp_rows: Vec<Sensor> = temp_list.iter().map(|(h, s)| sensor_row(h, s, &t_unit)).collect();
+    let speed_rows: Vec<Sensor> = hardware
+        .iter()
+        .flat_map(|h| h.sensors.iter().filter(|s| s.kind == "Fan").map(move |s| (h, s)))
+        .map(|(h, s)| sensor_row(h, s, &r_unit))
+        .collect();
+
+    g.set_banners(ModelRc::new(VecModel::from(banners)));
+    g.set_cards(ModelRc::new(VecModel::from(cards)));
+    g.set_sensor_options(ModelRc::new(VecModel::from(sensor_options)));
+    g.set_empty_text(
+        if status.state == "running" {
+            "No controllable fans found. On most desktops the motherboard fans appear once Task Manager runs as administrator with PawnIO installed."
+        } else {
+            "Waiting for sensors…"
+        }
+        .into(),
+    );
+    g.set_temps(ModelRc::new(VecModel::from(temp_rows)));
+    g.set_speeds(ModelRc::new(VecModel::from(speed_rows)));
+}
+
+fn save_fan(ui: &Rc<Ui>, id: &str, mode: FanMode) {
+    ui.st.borrow_mut().fan_edits.remove(id);
+    if let Err(e) = ui.core.set_fan_mode(id, mode.clone()) {
+        ui.toast(e, true);
+    }
+    ui.st.borrow_mut().sensors.fans = ui.core.sensors().fans;
+    refresh_fans(ui);
+}
+
+fn default_sensor(ui: &Ui) -> String {
+    let st = ui.st.borrow();
+    let list = temps(&st.sensors.hardware);
+    list.iter()
+        .find(|(h, s)| h.kind == "Cpu" && (s.name.contains("Package") || s.name.contains("Tctl")))
+        .or(list.first())
+        .map(|(_, s)| s.id.clone())
+        .unwrap_or_default()
+}
+
+fn control_value(ui: &Ui, id: &str) -> Option<f32> {
+    ui.st.borrow().sensors.hardware.iter().flat_map(|h| h.sensors.iter()).find(|s| s.id == id).and_then(|s| s.value)
+}
+
+fn wire_fans(ui: &Rc<Ui>) {
+    let w = ui.window();
+    let g = w.global::<Fans>();
+    let u = ui.clone();
+    g.on_banner_action(move |id| match id.as_str() {
+        "pawnio" => {
+            u.st.borrow_mut().installing_pawnio = true;
+            refresh_fans(&u);
+            let core = u.core.clone();
+            // The installer shows its own window and blocks until it closes.
+            std::thread::spawn(move || {
+                let r = core.install_pawnio();
+                let _ = slint::invoke_from_event_loop(move || {
+                    super::with_ui(|ui| {
+                        ui.st.borrow_mut().installing_pawnio = false;
+                        match r {
+                            Ok(true) => ui.toast("PawnIO installed. Reading the motherboard now.", false),
+                            Ok(false) => ui.toast("PawnIO was not installed.", true),
+                            Err(e) => ui.toast(e, true),
+                        }
+                        refresh_fans(ui);
+                    })
+                });
+            });
+        }
+        "retry" => u.core.restart_hardware_helper(),
+        _ => {}
+    });
+    let u = ui.clone();
+    g.on_set_mode(move |id, i| {
+        let mode = match i {
+            0 => FanMode::Auto,
+            1 => FanMode::Fixed { percent: control_value(&u, &id).unwrap_or(50.0).round() },
+            _ => FanMode::Curve { sensor: default_sensor(&u), points: PRESETS[1].1.to_vec() },
+        };
+        save_fan(&u, &id, mode);
+    });
+    let u = ui.clone();
+    g.on_fixed_changed(move |id, v| {
+        u.st.borrow_mut().fan_edits.insert(id.to_string(), FanMode::Fixed { percent: v.round() });
+        refresh_fans(&u);
+    });
+    let u = ui.clone();
+    g.on_fixed_commit(move |id, v| save_fan(&u, &id, FanMode::Fixed { percent: v.round() }));
+    let u = ui.clone();
+    g.on_set_sensor(move |id, i| {
+        let sensor = temps(&u.st.borrow().sensors.hardware).get(i as usize).map(|(_, s)| s.id.clone());
+        if let (Some(sensor), FanMode::Curve { points, .. }) = (sensor, mode_of(&u, &id)) {
+            save_fan(&u, &id, FanMode::Curve { sensor, points });
+        }
+    });
+    let u = ui.clone();
+    g.on_preset(move |id, name| {
+        if let Some((_, pts)) = PRESETS.iter().find(|(n, _)| *n == name.as_str()) {
+            let sensor = match mode_of(&u, &id) {
+                FanMode::Curve { sensor, .. } => sensor,
+                _ => default_sensor(&u),
+            };
+            save_fan(&u, &id, FanMode::Curve { sensor, points: pts.to_vec() });
+        }
+    });
+    let u = ui.clone();
+    g.on_point_moved(move |id, i, x, y| {
+        if let FanMode::Curve { sensor, mut points } = mode_of(&u, &id) {
+            if let Some(p) = points.get_mut(i as usize) {
+                *p = [(T_MIN + x * (T_MAX - T_MIN)).round(), (y * 100.0).round()];
+            }
+            u.st.borrow_mut().fan_edits.insert(id.to_string(), FanMode::Curve { sensor, points });
+            refresh_fans(&u);
+        }
+    });
+    let u = ui.clone();
+    g.on_curve_commit(move |id| {
+        let edit = u.st.borrow().fan_edits.get(id.as_str()).cloned();
+        if let Some(m) = edit {
+            save_fan(&u, &id, m);
+        }
+    });
+}
+
+// ---------------------------------------------------------- network limits
+
+pub fn refresh_limits_page(ui: &Rc<Ui>) {
+    let st = ui.st.borrow();
+    let snap = st.snap.clone();
+    let mut list: Vec<_> = st.limits.values().cloned().collect();
+    let error = st.limits_error.clone();
+    drop(st);
+    list.sort_by(|a, b| a.app.to_lowercase().cmp(&b.app.to_lowercase()));
+    let rows: Vec<LimitRow> = list
+        .iter()
+        .map(|l| {
+            let procs: Vec<_> = snap
+                .as_ref()
+                .map(|s| s.processes.iter().filter(|p| p.name.eq_ignore_ascii_case(&l.app)).collect())
+                .unwrap_or_default();
+            let icon = icons::get(procs.first().and_then(|p| p.exe.as_deref()));
+            let (letter, tile) = icons::letter_tile(&l.app);
+            LimitRow {
+                app: l.app.clone().into(),
+                has_icon: icon.is_some(),
+                icon: icon.unwrap_or_default(),
+                letter,
+                tile,
+                processes: procs.len().to_string().into(),
+                down_limit: l.limit.down.map(format::rate).unwrap_or_else(|| "—".into()).into(),
+                up_limit: l.limit.up.map(format::rate).unwrap_or_else(|| "—".into()).into(),
+                down_rate: format::rate(l.down_rate).into(),
+                up_rate: format::rate(l.up_rate).into(),
+                dropped: l.dropped.to_string().into(),
+            }
+        })
+        .collect();
+    let w = ui.window();
+    let g = w.global::<Limits>();
+    g.set_rows(ModelRc::new(VecModel::from(rows)));
+    g.set_error(error.unwrap_or_default().into());
+}
+
+/// Bytes per second as the dialog's amount and unit (0 = KB/s, 1 = MB/s).
+fn split(v: Option<u64>) -> (bool, String, i32) {
+    match v {
+        None | Some(0) => (false, "1".into(), 1),
+        Some(v) if v >= 1024 * 1024 && (v * 10) % (1024 * 1024) == 0 => (true, format!("{}", (v as f64 / 1048576.0 * 10.0).round() / 10.0), 1),
+        Some(v) => (true, format!("{}", (v as f64 / 1024.0).round()), 0),
+    }
+}
+
+fn amount(on: bool, text: &str, unit: i32) -> Option<u64> {
+    if !on {
+        return None;
+    }
+    let n: f64 = text.trim().replace(',', ".").parse().ok()?;
+    (n > 0.0).then(|| (n * if unit == 1 { 1048576.0 } else { 1024.0 }).round() as u64)
+}
+
+pub fn open_limit_dialog(ui: &Rc<Ui>, app: &str) {
+    ui.close_menu();
+    let current = ui.st.borrow().limits.get(&app.to_lowercase()).cloned();
+    let (d_on, d_n, d_u) = match &current {
+        Some(c) => split(c.limit.down),
+        // A new limit starts with download ticked: that is what people usually cap.
+        None => (true, "1".into(), 1),
+    };
+    let (u_on, u_n, u_u) = split(current.as_ref().and_then(|c| c.limit.up));
+    let w = ui.window();
+    let s = w.global::<Shell>();
+    s.set_limit_app(current.as_ref().map(|c| c.app.clone()).unwrap_or_else(|| app.to_string()).into());
+    s.set_limit_has_current(current.is_some());
+    s.set_limit_busy(false);
+    s.set_limit_down_on(d_on);
+    s.set_limit_down(d_n.into());
+    s.set_limit_down_unit(d_u);
+    s.set_limit_up_on(u_on);
+    s.set_limit_up(u_n.into());
+    s.set_limit_up_unit(u_u);
+    s.set_limit_open(true);
+}
+
+fn apply_limit(ui: &Rc<Ui>, down: Option<u64>, up: Option<u64>) {
+    let w = ui.window();
+    let s = w.global::<Shell>();
+    let app = s.get_limit_app().to_string();
+    match ui.core.set_net_limit(&app, down, up) {
+        Ok(()) => {
+            ui.toast(if down.is_some() || up.is_some() { format!("Limited {app}") } else { format!("Removed the limit on {app}") }, false);
+            s.set_limit_open(false);
+        }
+        Err(e) => ui.toast(e, true),
+    }
+    ui.refresh_limits();
+    ui.refresh_page();
+}
+
+fn wire_limits(ui: &Rc<Ui>) {
+    let w = ui.window();
+    let s = w.global::<Shell>();
+    let u = ui.clone();
+    s.on_limit_apply(move || {
+        let w = u.window();
+        let s = w.global::<Shell>();
+        let down = amount(s.get_limit_down_on(), &s.get_limit_down(), s.get_limit_down_unit());
+        let up = amount(s.get_limit_up_on(), &s.get_limit_up(), s.get_limit_up_unit());
+        if down.is_none() && up.is_none() {
+            u.toast("Enter a speed above zero.", true);
+            return;
+        }
+        apply_limit(&u, down, up);
+    });
+    let u = ui.clone();
+    s.on_limit_remove(move || apply_limit(&u, None, None));
+    let u = ui.clone();
+    s.on_limit_cancel(move || u.window().global::<Shell>().set_limit_open(false));
+
+    let g = w.global::<Limits>();
+    let u = ui.clone();
+    g.on_edit(move |app| open_limit_dialog(&u, &app));
+    let u = ui.clone();
+    g.on_remove(move |app| {
+        match u.core.set_net_limit(&app, None, None) {
+            Ok(()) => u.toast(format!("Removed the limit on {app}"), false),
+            Err(e) => u.toast(e, true),
+        }
+        u.refresh_limits();
+        refresh_limits_page(&u);
+    });
+}
+
+// ---------------------------------------------------------------- overlay
+
+pub fn refresh_overlay_page(ui: &Rc<Ui>) {
+    let o = ui.core.settings().overlay;
+    let w = ui.window();
+    let g = w.global::<OverlayCfg>();
+    let metrics: Vec<Toggle> =
+        METRICS.iter().map(|(id, label)| Toggle { id: (*id).into(), label: (*label).into(), on: o.metrics.iter().any(|m| m == id) }).collect();
+    g.set_metrics(ModelRc::new(VecModel::from(metrics)));
+    g.set_position(POSITIONS.iter().position(|p| *p == o.position).unwrap_or(1) as i32);
+    g.set_scale(o.scale);
+    g.set_opacity(o.opacity);
+    g.set_hotkey(o.hotkey.clone().into());
+    g.set_visible(o.visible);
+}
+
+fn save_overlay(ui: &Rc<Ui>, o: OverlaySettings) {
+    if let Err(e) = ui.core.set_overlay_settings(o.clone()) {
+        ui.toast(e, true);
+    }
+    apply_overlay(ui, &o);
+    refresh_overlay_page(ui);
+}
+
+pub fn toggle_overlay(ui: &Rc<Ui>) {
+    let mut o = ui.core.settings().overlay;
+    o.visible = !o.visible;
+    save_overlay(ui, o);
+}
+
+/// Create, place or drop the overlay window. It exists only while shown.
+pub fn apply_overlay(ui: &Rc<Ui>, o: &OverlaySettings) {
+    if !o.visible {
+        if let Some(ow) = ui.overlay.borrow_mut().take() {
+            let _ = ow.hide();
+        }
+        return;
+    }
+    let mut slot = ui.overlay.borrow_mut();
+    if slot.is_none() {
+        match OverlayWindow::new() {
+            Ok(ow) => *slot = Some(ow),
+            Err(e) => {
+                drop(slot);
+                ui.toast(format!("Could not open the overlay: {e}"), true);
+                return;
+            }
+        }
+    }
+    let ow = slot.as_ref().unwrap();
+    ow.set_ui_scale(o.scale.clamp(0.75, 2.0));
+    let shown_before = ow.window().is_visible();
+    if !shown_before {
+        let _ = ow.show();
+        super::overlay_style(ow.window(), o.opacity);
+    } else {
+        super::overlay_style(ow.window(), o.opacity);
+    }
+    let lines = overlay_line_count(o);
+    place_overlay(ui, ow, o, lines);
+}
+
+fn overlay_line_count(o: &OverlaySettings) -> usize {
+    let has = |m: &str| o.metrics.iter().any(|x| x == m);
+    o.metrics.iter().filter(|m| !(m.as_str() == "cpuTemp" && has("cpu")) && !(m.as_str() == "gpuTemp" && has("gpu"))).count().max(1)
+}
+
+fn place_overlay(ui: &Ui, ow: &OverlayWindow, o: &OverlaySettings, lines: usize) {
+    use slint::winit_030::WinitWindowAccessor;
+    let main = ui.window();
+    let monitor = main.window().with_winit_window(|w| w.current_monitor().or_else(|| w.primary_monitor())).flatten();
+    let Some(m) = monitor else { return };
+    let dpi = m.scale_factor();
+    let s = o.scale.clamp(0.75, 2.0) as f64;
+    let w = (210.0 * s * dpi) as i32;
+    let h = ((16.0 + 23.0 * lines as f64) * s * dpi) as i32;
+    let margin = (16.0 * dpi) as i32;
+    let (mx, my) = (m.position().x, m.position().y);
+    let (mw, mh) = (m.size().width as i32, m.size().height as i32);
+    let x = if o.position.ends_with("Right") { mx + mw - w - margin } else { mx + margin };
+    let y = if o.position.starts_with("bottom") { my + mh - h - margin * 3 } else { my + margin };
+    ow.window().set_position(slint::PhysicalPosition::new(x, y));
+}
+
+pub fn on_overlay_data(ui: &Rc<Ui>, d: &OverlayPayload) {
+    let Some(ow) = ui.overlay.borrow().as_ref().map(|o| o.as_weak()) else { return };
+    let Some(ow) = ow.upgrade() else { return };
+    let o = ui.core.settings().overlay;
+    let has = |m: &str| o.metrics.iter().any(|x| x == m);
+    let temp = |v: Option<f32>| v.map(format::temp).unwrap_or_else(|| "—".into());
+    let mut lines = vec![];
+    for m in &o.metrics {
+        let line = |key: &str, value: String, extra: String, tone: i32| OverlayLine { key: key.into(), value: value.into(), extra: extra.into(), tone };
+        let l = match m.as_str() {
+            "fps" => line(
+                "FPS",
+                d.fps.map(|f| format!("{}", f.round())).unwrap_or_else(|| "—".into()),
+                if d.fps.is_none() && d.fps_error.is_some() { "needs admin".into() } else { d.fps_app.clone().unwrap_or_default() },
+                1,
+            ),
+            "cpu" => line("CPU", format::pct(d.cpu), if has("cpuTemp") { temp(d.cpu_temp) } else { String::new() }, 3),
+            "cpuTemp" if has("cpu") => continue,
+            "cpuTemp" => line("CPU", temp(d.cpu_temp), String::new(), 2),
+            "gpu" => line("GPU", d.gpu.map(format::pct).unwrap_or_else(|| "—".into()), if has("gpuTemp") { temp(d.gpu_temp) } else { String::new() }, 3),
+            "gpuTemp" if has("gpu") => continue,
+            "gpuTemp" => line("GPU", temp(d.gpu_temp), String::new(), 2),
+            "vram" => line("VRAM", d.vram_used.map(format::bytes).unwrap_or_else(|| "—".into()), String::new(), 0),
+            "ram" => line("RAM", format::pct(d.ram), format::bytes(d.ram_used), 0),
+            "net" => line("NET", format!("↓ {}", format::bits(d.net_rx)), format!("↑ {}", format::bits(d.net_tx)), 0),
+            _ => continue,
+        };
+        lines.push(l);
+    }
+    ow.set_lines(ModelRc::new(VecModel::from(lines)));
+}
+
+/// Key name for a recorded shortcut, e.g. "O", "5", "F9".
+fn key_name(text: &str) -> Option<String> {
+    let c = text.chars().next()?;
+    let code = c as u32;
+    if (0xF704..=0xF70F).contains(&code) {
+        return Some(format!("F{}", code - 0xF704 + 1));
+    }
+    if c.is_ascii_alphanumeric() {
+        return Some(c.to_ascii_uppercase().to_string());
+    }
+    None
+}
+
+fn wire_overlay(ui: &Rc<Ui>) {
+    let w = ui.window();
+    let g = w.global::<OverlayCfg>();
+    let u = ui.clone();
+    g.on_toggle_metric(move |id| {
+        let mut o = u.core.settings().overlay;
+        if o.metrics.iter().any(|m| m == id.as_str()) {
+            o.metrics.retain(|m| m != id.as_str());
+        } else {
+            // Keep the fixed order of METRICS.
+            o.metrics = METRICS.iter().map(|(m, _)| m.to_string()).filter(|m| *m == id.as_str() || o.metrics.contains(m)).collect();
+        }
+        save_overlay(&u, o);
+    });
+    let u = ui.clone();
+    g.on_set_position(move |i| {
+        let mut o = u.core.settings().overlay;
+        o.position = POSITIONS[(i.max(0) as usize).min(3)].into();
+        save_overlay(&u, o);
+    });
+    let u = ui.clone();
+    g.on_set_scale(move |v| {
+        let mut o = u.core.settings().overlay;
+        o.scale = v;
+        save_overlay(&u, o);
+    });
+    let u = ui.clone();
+    g.on_set_opacity(move |v| {
+        let mut o = u.core.settings().overlay;
+        o.opacity = v;
+        save_overlay(&u, o);
+    });
+    let u = ui.clone();
+    g.on_toggle_visible(move || toggle_overlay(&u));
+    let u = ui.clone();
+    g.on_hotkey_pressed(move |text, ctrl, alt, shift| {
+        let Some(key) = key_name(&text) else { return };
+        if !(ctrl || alt || shift) {
+            return; // A shortcut needs a modifier, or it would swallow typing.
+        }
+        let mods: Vec<&str> = [(ctrl, "Ctrl"), (alt, "Alt"), (shift, "Shift")].iter().filter(|(on, _)| *on).map(|(_, n)| *n).collect();
+        let combo = format!("{}+{key}", mods.join("+"));
+        match super::hotkey::set(&combo) {
+            Ok(()) => {
+                let mut o = u.core.settings().overlay;
+                o.hotkey = combo;
+                save_overlay(&u, o);
+                u.window().global::<OverlayCfg>().set_recording(false);
+            }
+            Err(e) => u.toast(e, true),
+        }
+    });
+}
+
+// --------------------------------------------------------------- settings
+
+pub fn refresh_settings(ui: &Rc<Ui>) {
+    let w = ui.window();
+    let g = w.global::<SettingsCfg>();
+    g.set_always_on_top(ui.core.settings().always_on_top);
+    g.set_admin_text(if crate::win::proc::is_elevated() { "Running as administrator" } else { "Not running as administrator" }.into());
+    g.set_version(format!("Task Manager {}", env!("CARGO_PKG_VERSION")).into());
+}
+
+fn wire_settings(ui: &Rc<Ui>) {
+    let u = ui.clone();
+    ui.window().global::<SettingsCfg>().on_set_always_on_top(move |on| {
+        match u.core.set_always_on_top(on) {
+            Ok(()) => super::set_always_on_top(&u.window(), on),
+            Err(e) => u.toast(e, true),
+        }
+        refresh_settings(&u);
+    });
+}
+
+pub fn wire(ui: &Rc<Ui>) {
+    wire_fans(ui);
+    wire_limits(ui);
+    wire_overlay(ui);
+    wire_settings(ui);
+}
+
+/// Keep `HashMap` in scope for State's field type.
+pub type FanEdits = HashMap<String, FanMode>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limit_amounts_round_trip() {
+        assert_eq!(split(Some(1024 * 1024)), (true, "1".into(), 1));
+        assert_eq!(split(Some(500 * 1024)), (true, "500".into(), 0));
+        assert_eq!(amount(true, "1,5", 1), Some(1_572_864));
+        assert_eq!(amount(true, "0", 0), None);
+        assert_eq!(amount(false, "5", 0), None);
+        assert_eq!(key_name("o"), Some("O".into()));
+        assert_eq!(key_name("\u{F70C}"), Some("F9".into()));
+    }
+}

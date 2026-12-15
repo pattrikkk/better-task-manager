@@ -1,5 +1,5 @@
 # Fetches the third-party pieces Task Manager bundles, then builds the
-# hardware helper. Run once before `npm run tauri dev` / `tauri build`:
+# hardware helper. Run once before `cargo run` / `cargo build --release`:
 #   powershell -ExecutionPolicy Bypass -File scripts\fetch-deps.ps1
 #
 #  - LibreHardwareMonitorLib 0.9.6 (MPL-2.0) and its .NET Framework deps (NuGet)
@@ -8,7 +8,7 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $root = Split-Path $PSScriptRoot -Parent
-$res = Join-Path $root 'src-tauri\resources'
+$res = Join-Path $root 'resources'
 $cache = Join-Path $env:TEMP 'taskmanager-deps'
 New-Item -ItemType Directory -Force $cache, "$cache\pkgs", "$res\hwhelper", "$res\windivert" | Out-Null
 
@@ -64,7 +64,7 @@ $refs = (Get-ChildItem "$res\hwhelper" -Filter *.dll | ForEach-Object { "/r:$($_
 $netstd = Get-ChildItem "$env:windir\Microsoft.NET\assembly\GAC_MSIL\netstandard" -Recurse -Filter netstandard.dll | Select-Object -First 1
 if ($netstd) { $refs += "/r:$($netstd.FullName)" }
 Write-Host 'Compiling HwHelper.exe...'
-& $csc /nologo /optimize+ /platform:x64 /target:exe "/out:$res\hwhelper\HwHelper.exe" $refs "/r:$fw\System.Management.dll" (Join-Path $root 'src-tauri\hwhelper\HwHelper.cs')
+& $csc /nologo /optimize+ /platform:x64 /target:winexe "/out:$res\hwhelper\HwHelper.exe" $refs "/r:$fw\System.Management.dll" (Join-Path $root 'hwhelper\HwHelper.cs')
 if ($LASTEXITCODE -ne 0) { throw 'HwHelper build failed' }
 
 # --- WinDivert ------------------------------------------------------------------

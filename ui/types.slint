@@ -1,0 +1,197 @@
+// Data the Rust side hands to the interface. Values arrive formatted; the
+// interface only lays them out.
+
+export struct ProcRow {
+    // 0 = section heading, 1 = app/group row, 2 = one process inside a group
+    kind: int,
+    key: string,
+    label: string,
+    tooltip: string,
+    count: int,
+    expandable: bool,
+    expanded: bool,
+    icon: image,
+    has-icon: bool,
+    letter: string,
+    tile: color,
+    pid: string,
+    status: string,
+    suspended: bool,
+    efficiency: bool,
+    limited: bool,
+    cpu: string,
+    mem: string,
+    disk: string,
+    gpu: string,
+    cpu-heat: float,
+    mem-heat: float,
+    disk-heat: float,
+    gpu-heat: float,
+    protected: bool,
+    selected: bool,
+}
+
+export struct MenuEntry {
+    id: string,
+    label: string,
+    hint: string,
+    enabled: bool,
+    danger: bool,
+    checkable: bool,
+    checked: bool,
+    separator: bool,
+    submenu: bool,
+    icon: image,
+    has-icon: bool,
+}
+
+// One line of a properties list; `heading` lines start a section.
+export struct Prop {
+    label: string,
+    value: string,
+    heading: bool,
+}
+
+export struct Metric {
+    label: string,
+    value: string,
+}
+
+export struct SortState {
+    key: string,
+    desc: bool,
+}
+
+// A generic table row for the simpler pages (Details, Services, Startup, Users...).
+export struct TableRow {
+    key: string,
+    cells: [string],
+    icon: image,
+    has-icon: bool,
+    letter: string,
+    tile: color,
+    dim: bool,
+    selected: bool,
+    // Optional heat per cell (0..1), same order as cells.
+    heat: [float],
+}
+
+export struct TableColumn {
+    key: string,
+    label: string,
+    total: string,
+    width: length,
+    // 0 = left, 1 = right
+    align: int,
+    sortable: bool,
+}
+
+// Performance page: one resource in the left-hand list.
+export struct PerfTile {
+    id: string,
+    title: string,
+    subtitle: string,
+    path: string,
+    fill-path: string,
+    path2: string,
+    color: color,
+    color2: color,
+}
+
+export struct Chart {
+    title: string,
+    max-label: string,
+    path: string,
+    fill-path: string,
+    path2: string,
+    color: color,
+    color2: color,
+    legend: string,
+    legend2: string,
+    // Tooltip text per sample (oldest first) and how many samples fit.
+    hover: [string],
+    count: int,
+    height: length,
+}
+
+export struct BarItem {
+    label: string,
+    sub: string,
+    right: string,
+    value: float,
+    color: color,
+}
+
+export struct CoreBar {
+    label: string,
+    value: float,
+}
+
+export struct Sensor {
+    label: string,
+    hw: string,
+    value: string,
+    min: string,
+    max: string,
+}
+
+export struct BannerData {
+    id: string,
+    kind: string,
+    title: string,
+    text: string,
+    button: string,
+    busy: bool,
+}
+
+export struct Toggle {
+    id: string,
+    label: string,
+    on: bool,
+}
+
+export struct CurvePoint {
+    x: float,
+    y: float,
+}
+
+export struct FanCard {
+    id: string,
+    name: string,
+    hw: string,
+    rpm: string,
+    duty: string,
+    applying: bool,
+    // 0 auto, 1 fixed, 2 curve
+    mode: int,
+    fixed: float,
+    sensor-index: int,
+    // Curve points in 0..1 space (x = 20..100 °C, y = 0..100 %), and the path.
+    points: [CurvePoint],
+    path: string,
+    temp-x: float,
+    temp-label: string,
+    has-temp: bool,
+}
+
+export struct LimitRow {
+    app: string,
+    icon: image,
+    has-icon: bool,
+    letter: string,
+    tile: color,
+    processes: string,
+    down-limit: string,
+    up-limit: string,
+    down-rate: string,
+    up-rate: string,
+    dropped: string,
+}
+
+export struct OverlayLine {
+    key: string,
+    value: string,
+    extra: string,
+    // 0 normal, 1 fps (green), 2 temperature (orange), 3 temperature in extra
+    tone: int,
+}
