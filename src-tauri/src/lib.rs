@@ -421,11 +421,14 @@ fn toggle_overlay_inner(app: &AppHandle, state: &AppState) -> bool {
     overlay.visible
 }
 
+/// The overlay window exists only while it is shown: a hidden WebView would
+/// still keep a renderer process (and its memory) alive.
 fn apply_overlay(app: &AppHandle, state: &AppState, o: &OverlaySettings) {
-    let Some(win) = app.get_webview_window("overlay") else { return };
     if !o.visible {
-        let _ = win.hide();
         lock(&state.frames).take();
+        if let Some(win) = app.get_webview_window("overlay") {
+            let _ = win.destroy();
+        }
         return;
     }
     if o.metrics.iter().any(|m| m == "fps") && lock(&state.frames).is_none() {
@@ -437,6 +440,39 @@ fn apply_overlay(app: &AppHandle, state: &AppState, o: &OverlaySettings) {
             Err(e) => *lock(&state.fps_error) = Some(e),
         }
     }
+    // Creating a window from the thread that handles a command or a shortcut
+    // can deadlock on Windows, so build and place it from a helper thread.
+    let app = app.clone();
+    let o = o.clone();
+    thread::spawn(move || place_overlay(&app, &o));
+}
+
+fn place_overlay(app: &AppHandle, o: &OverlaySettings) {
+    let win = match app.get_webview_window("overlay") {
+        Some(w) => w,
+        None => {
+            let built = tauri::WebviewWindowBuilder::new(app, "overlay", tauri::WebviewUrl::App("index.html#overlay".into()))
+                .title("Overlay")
+                .inner_size(260.0, 180.0)
+                .decorations(false)
+                .transparent(true)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .resizable(false)
+                .focused(false)
+                .focusable(false)
+                .shadow(false)
+                .visible(false)
+                .build();
+            match built {
+                Ok(w) => w,
+                Err(e) => {
+                    diag::log(&format!("overlay window: {e}"));
+                    return;
+                }
+            }
+        }
+    };
     // Size from the number of rows; position in the chosen corner of the
     // monitor the main window is on.
     let scale_ui = o.scale.clamp(0.75, 2.0) as f64;
@@ -466,6 +502,23 @@ fn apply_overlay(app: &AppHandle, state: &AppState, o: &OverlaySettings) {
     let _ = win.set_ignore_cursor_events(true);
     let _ = win.set_always_on_top(true);
     let _ = win.show();
+}
+
+/// WebView2's memory target: Low while minimized (caches dropped, working set
+/// trimmed, nothing visible changes), Normal again when the window comes back.
+fn set_memory_target(win: &tauri::WebviewWindow, low: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    };
+    use windows_core::Interface;
+    let _ = win.with_webview(move |wv| unsafe {
+        let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+        if let Ok(core) = wv.controller().CoreWebView2() {
+            if let Ok(c19) = core.cast::<ICoreWebView2_19>() {
+                let _ = c19.SetMemoryUsageTargetLevel(level);
+            }
+        }
+    });
 }
 
 // --------------------------------------------------------------- threads --
@@ -734,6 +787,15 @@ pub fn run() {
                 lock(&state.helper).take();
                 let _ = lock(&state.limiter).set_limit("", Limit::default());
                 lock(&state.frames).take();
+            }
+        }
+        // Minimized: let WebView2 drop caches and trim its working set.
+        if let RunEvent::WindowEvent { label, event: tauri::WindowEvent::Resized(_), .. } = &event {
+            if label == "main" {
+                if let Some(w) = handle.get_webview_window("main") {
+                    let minimized = w.is_minimized().unwrap_or(false);
+                    set_memory_target(&w, minimized);
+                }
             }
         }
         // Closing the main window quits the app, overlay included.

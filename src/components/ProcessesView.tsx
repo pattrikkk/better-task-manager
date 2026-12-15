@@ -33,6 +33,40 @@ function heat(v: number, ref: number): React.CSSProperties | undefined {
   return a > 0.02 ? { backgroundColor: `rgb(var(--accent-rgb) / ${(0.06 + a * 0.3).toFixed(3)})` } : undefined;
 }
 
+/** Parents whose children are separate programs, not parts of one app. */
+const TREE_BARRIERS = new Set([
+  "explorer.exe", "svchost.exe", "services.exe", "wininit.exe", "winlogon.exe", "userinit.exe",
+  "sihost.exe", "runtimebroker.exe", "dllhost.exe", "taskhostw.exe", "system", "smss.exe", "csrss.exe",
+]);
+
+/**
+ * Like Windows Task Manager: a process without a window of its own belongs to
+ * the nearest ancestor that is an app (WebView2, helpers and crash handlers
+ * show under the app that started them). Returns that ancestor's exe name.
+ */
+function appRoots(procs: ProcessRow[], apps: Set<string>): Map<number, string> {
+  const byPid = new Map(procs.map((p) => [p.pid, p]));
+  const roots = new Map<number, string>();
+  for (const p of procs) {
+    const own = p.name.toLowerCase();
+    if (apps.has(own)) continue; // an app is its own group
+    let cur = p;
+    for (let depth = 0; depth < 16 && cur.parentPid != null; depth++) {
+      const parent = byPid.get(cur.parentPid);
+      // A parent that started after its "child" is a recycled PID, not the parent.
+      if (!parent || parent.startTime > cur.startTime) break;
+      const name = parent.name.toLowerCase();
+      if (TREE_BARRIERS.has(name)) break;
+      if (apps.has(name)) {
+        roots.set(p.pid, name);
+        break;
+      }
+      cur = parent;
+    }
+  }
+  return roots;
+}
+
 function sectionOf(p: ProcessRow, apps: Set<string>): Section {
   if (apps.has(p.name.toLowerCase())) return "apps";
   const exe = p.exe?.toLowerCase() ?? "";
@@ -68,25 +102,37 @@ export function ProcessesView({ snapshot }: Props) {
         )
       : snapshot.processes;
     const apps = new Set(snapshot.processes.filter((p) => p.windowTitle).map((p) => p.name.toLowerCase()));
+    // explorer.exe has windows too, but never collects other programs (see TREE_BARRIERS).
+    const parentApps = new Set([...apps].filter((n) => !TREE_BARRIERS.has(n)));
+    const roots = grouped ? appRoots(snapshot.processes, parentApps) : new Map<number, string>();
     const map = new Map<string, Group>();
     for (const p of procs) {
-      const section = grouped ? sectionOf(p, apps) : "apps";
-      const key = `g:${section}:${p.name.toLowerCase()}`;
+      const root = roots.get(p.pid);
+      const section = grouped ? (root ? "apps" : sectionOf(p, apps)) : "apps";
+      const groupName = root ?? p.name.toLowerCase();
+      const key = `g:${section}:${groupName}`;
       let g = map.get(key);
       if (!g) {
-        g = { kind: "group", key, section, label: p.name, procs: [], cpu: 0, memory: 0, diskPerSec: 0, gpu: null, exe: p.exe, protected: true };
+        g = { kind: "group", key, section, label: p.name, procs: [], cpu: 0, memory: 0, diskPerSec: 0, gpu: null, exe: null, protected: true };
         map.set(key, g);
+      }
+      // The group shows the app's own name and icon, not a helper's.
+      if (p.name.toLowerCase() === groupName) {
+        g.exe ??= p.exe;
+        if (!p.windowTitle && g.label !== p.name && !g.procs.some((x) => x.windowTitle)) g.label = p.name;
+      } else if (!g.procs.length) {
+        g.label = groupName;
       }
       g.procs.push(p);
       g.cpu += p.cpu;
       g.memory += p.memory;
       g.diskPerSec += p.diskPerSec;
       if (p.gpu !== null) g.gpu = Math.max(g.gpu ?? 0, p.gpu);
-      g.exe ??= p.exe;
       g.protected &&= p.protected;
       if (p.windowTitle) g.label = p.windowTitle;
     }
     const groups = [...map.values()];
+    for (const g of groups) g.exe ??= g.procs[0]?.exe ?? null;
     for (const g of groups) g.procs.sort((a, b) => (a.windowTitle ? -1 : 0) - (b.windowTitle ? -1 : 0) || b.memory - a.memory);
     const dir = sort.desc ? -1 : 1;
     const val = (g: Group): number | string =>

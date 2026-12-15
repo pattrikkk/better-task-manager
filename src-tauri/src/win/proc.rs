@@ -129,6 +129,61 @@ fn nt_fn(name: &[u8]) -> Option<NtProcFn> {
     }
 }
 
+type NtQuerySystemInformationFn = unsafe extern "system" fn(u32, *mut core::ffi::c_void, u32, *mut u32) -> i32;
+
+/// Private working set of every process, the "Memory" Windows Task Manager
+/// shows: memory only that process uses, without shared DLLs. One call
+/// (SystemProcessInformation) covers all processes.
+pub fn private_working_sets() -> HashMap<u32, u64> {
+    const SYSTEM_PROCESS_INFORMATION: u32 = 5;
+    const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004_u32 as i32;
+    // x64 SYSTEM_PROCESS_INFORMATION offsets.
+    const OFF_WS_PRIVATE: usize = 0x08;
+    const OFF_PID: usize = 0x50;
+    let mut out = HashMap::new();
+    let ntdll = Wide::new("ntdll.dll");
+    let Some(f) = (unsafe {
+        GetModuleHandleW(ntdll.pcwstr()).ok().and_then(|m| GetProcAddress(m, PCSTR(b"NtQuerySystemInformation\0".as_ptr())))
+    }) else {
+        return out;
+    };
+    let f: NtQuerySystemInformationFn = unsafe { std::mem::transmute(f) };
+    let mut buf: Vec<u64> = vec![0; 256 * 1024]; // 2 MB, 8-byte aligned
+    for _ in 0..4 {
+        let mut needed = 0u32;
+        let bytes = (buf.len() * 8) as u32;
+        let status = unsafe { f(SYSTEM_PROCESS_INFORMATION, buf.as_mut_ptr().cast(), bytes, &mut needed) };
+        if status == STATUS_INFO_LENGTH_MISMATCH {
+            buf = vec![0; (needed as usize + 64 * 1024) / 8 + 1];
+            continue;
+        }
+        if status < 0 {
+            return out;
+        }
+        let base = buf.as_ptr() as *const u8;
+        let len = buf.len() * 8;
+        let mut offset = 0usize;
+        loop {
+            if offset + OFF_PID + 8 > len {
+                break;
+            }
+            unsafe {
+                let entry = base.add(offset);
+                let next = std::ptr::read_unaligned(entry as *const u32) as usize;
+                let ws = std::ptr::read_unaligned(entry.add(OFF_WS_PRIVATE) as *const i64);
+                let pid = std::ptr::read_unaligned(entry.add(OFF_PID) as *const usize) as u32;
+                out.insert(pid, ws.max(0) as u64);
+                if next == 0 {
+                    break;
+                }
+                offset += next;
+            }
+        }
+        break;
+    }
+    out
+}
+
 /// Suspend or resume every thread of a process (NtSuspendProcess).
 pub fn set_suspended(pid: u32, suspend: bool) -> Result<(), String> {
     let h = open(pid, PROCESS_SUSPEND_RESUME)?;
@@ -322,6 +377,14 @@ pub fn is_elevated() -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn private_working_set_of_this_process() {
+        let m = super::private_working_sets();
+        assert!(m.len() > 20, "only {} processes", m.len());
+        let own = m[&std::process::id()];
+        assert!(own > 100_000 && own < 2_000_000_000, "own private WS {own}");
+    }
+
     use super::*;
 
     #[test]

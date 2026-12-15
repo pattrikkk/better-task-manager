@@ -23,24 +23,6 @@
         "center": true,
         "decorations": false,
         "shadow": true
-      },
-      {
-        "label": "overlay",
-        "title": "Overlay",
-        "url": "index.html#overlay",
-        "width": 260,
-        "height": 180,
-        "x": 16,
-        "y": 16,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "focus": false,
-        "focusable": false,
-        "shadow": false,
-        "visible": false
       }
     ],
     "security": {

@@ -307,6 +307,7 @@ impl Engine {
         // Processes
         crate::diag::stage("app windows");
         let windows = crate::win::proc::app_windows();
+        let private_ws = crate::win::proc::private_working_sets();
         let mut owners = std::mem::take(&mut self.owners);
         let mut live_keys = std::collections::HashSet::new();
         crate::diag::stage("process rows (owners)");
@@ -341,7 +342,9 @@ impl Engine {
                     name,
                     // sysinfo reports per-core percent; Windows tools show share of all cores.
                     cpu: (p.cpu_usage() / cores).clamp(0.0, 100.0),
-                    memory: p.memory(),
+                    // Private working set, as Windows Task Manager shows it; the
+                    // full working set (shared DLLs included) only as a fallback.
+                    memory: private_ws.get(&pid).copied().unwrap_or_else(|| p.memory()),
                     disk_per_sec: ((io.read_bytes + io.written_bytes) as f64 / elapsed) as u64,
                     gpu: gpu_by_pid.map(|m| m.get(&pid).copied().unwrap_or(0.0)),
                     status: p.status().to_string(),
