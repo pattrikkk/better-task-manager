@@ -755,6 +755,10 @@ pub fn run(core: Arc<Core>) -> Result<(), slint::PlatformError> {
     if !background {
         w.show()?;
     }
+    // Test copies: TM_START_PAGE=fans opens that page (screenshots without clicking).
+    if let Ok(page) = std::env::var("TM_START_PAGE") {
+        ui.navigate(&page);
+    }
     ui.update_hardware_need();
     tools::check_for_updates(&ui, false);
     if core.settings().always_on_top {

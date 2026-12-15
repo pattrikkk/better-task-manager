@@ -175,8 +175,11 @@ export struct FanCard {
     // A group of fans (its id starts with "group:"); `duty` lists the members.
     is-group: bool,
     // For a fan: 0 = no group, else 1 + the group's index; its group's name.
+    // For a group: 1 + its own index.
     group-index: int,
     group-name: string,
+    // Name from the sensor chip, shown under a name the user gave the fan.
+    chip-name: string,
 }
 
 export struct LimitRow {

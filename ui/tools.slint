@@ -31,6 +31,18 @@ export global Fans {
     callback rename-group(string, string);
     // Fan id, index in group-options.
     callback set-group(string, int);
+    in property <bool> hide-inactive;
+    in property <int> hidden-count;
+    callback set-hide-inactive(bool);
+    // Fan id, new name ("" = back to the chip's name).
+    callback rename-fan(string, string);
+    // A fan card being dragged onto a group: its id and name, the pointer in
+    // window coordinates, and the group under it (1 + index, 0 = none).
+    in-out property <string> drag-id;
+    in-out property <string> drag-name;
+    in-out property <length> drag-x;
+    in-out property <length> drag-y;
+    in-out property <int> drop-target;
 }
 
 component Note inherits HorizontalLayout {
@@ -134,20 +146,106 @@ component CurveEditor inherits Rectangle {
 component FanCardView inherits Rectangle {
     in property <FanCard> card;
     property <bool> controlled: !card.is-group && card.group-index > 0;
-    background: card.is-group ? Theme.accent.with-alpha(0.06) : Theme.surface-2;
+    property <bool> being-dragged: !card.is-group && Fans.drag-id == card.id;
+    // A group card lights up while a fan is dragged over it.
+    property <bool> over: card.is-group && Fans.drag-id != ""
+        && Fans.drag-x >= self.absolute-position.x && Fans.drag-x < self.absolute-position.x + self.width
+        && Fans.drag-y >= self.absolute-position.y && Fans.drag-y < self.absolute-position.y + self.height;
+    changed over => {
+        if (self.over) {
+            Fans.drop-target = card.group-index;
+        } else if (Fans.drop-target == card.group-index) {
+            Fans.drop-target = 0;
+        }
+    }
+    property <bool> editing;
+    background: root.over ? Theme.accent.with-alpha(0.16) : card.is-group ? Theme.accent.with-alpha(0.06) : Theme.surface-2;
     border-radius: Theme.radius;
-    border-width: 1px;
-    border-color: card.is-group ? Theme.accent.with-alpha(0.35) : Theme.separator;
+    border-width: root.over ? 2px : 1px;
+    border-color: root.over ? Theme.accent : card.is-group ? Theme.accent.with-alpha(0.35) : Theme.separator;
+    opacity: root.being-dragged ? 0.45 : 1;
+    animate background, opacity { duration: Theme.dur-fast; }
     height: col.preferred-height;
     col := VerticalLayout {
         padding: Theme.space-md;
         spacing: 12px;
         HorizontalLayout {
             spacing: 10px;
+            // Drag a fan by its grip onto a group card to put it in that group.
+            if !card.is-group: Rectangle {
+                width: 16px;
+                Icon {
+                    source: @image-url("icons/grip.svg");
+                    width: 14px;
+                    height: 14px;
+                    y: 3px;
+                    tint: grip-ta.has-hover || grip-ta.pressed ? Theme.text : Theme.text-3;
+                }
+                grip-ta := TouchArea {
+                    mouse-cursor: grip-ta.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+                    pointer-event(e) => {
+                        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                            Fans.drop-target = 0;
+                            Fans.drag-x = self.absolute-position.x + self.mouse-x;
+                            Fans.drag-y = self.absolute-position.y + self.mouse-y;
+                            Fans.drag-name = card.name;
+                            Fans.drag-id = card.id;
+                        } else if (e.kind == PointerEventKind.up && Fans.drag-id == card.id) {
+                            if (Fans.drop-target > 0 && Fans.drop-target != card.group-index) {
+                                Fans.set-group(card.id, Fans.drop-target);
+                            }
+                            Fans.drag-id = "";
+                            Fans.drop-target = 0;
+                        } else if (e.kind == PointerEventKind.cancel) {
+                            Fans.drag-id = "";
+                            Fans.drop-target = 0;
+                        }
+                    }
+                    moved => {
+                        if (self.pressed && Fans.drag-id == card.id) {
+                            Fans.drag-x = self.absolute-position.x + self.mouse-x;
+                            Fans.drag-y = self.absolute-position.y + self.mouse-y;
+                        }
+                    }
+                }
+            }
             VerticalLayout {
                 spacing: 2px;
                 horizontal-stretch: 1;
-                if !card.is-group: Text { text: card.name; color: Theme.text; font-size: Theme.size-body; font-weight: 600; overflow: elide; }
+                if !card.is-group && !root.editing: HorizontalLayout {
+                    spacing: 4px;
+                    Text { text: card.name; color: Theme.text; font-size: Theme.size-body; font-weight: 600; overflow: elide; vertical-alignment: center; }
+                    IconButton {
+                        width: 22px;
+                        height: 22px;
+                        icon: @image-url("icons/edit.svg");
+                        tooltip: "Rename";
+                        clicked => { root.editing = true; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                if !card.is-group && root.editing: HorizontalLayout {
+                    spacing: 6px;
+                    name-field := TextField {
+                        text: card.chip-name != "" ? card.name : "";
+                        placeholder: "Name, for example CPU fan";
+                        height: 28px;
+                        horizontal-stretch: 1;
+                        accepted(t) => {
+                            root.editing = false;
+                            Fans.rename-fan(card.id, t);
+                        }
+                        init => { self.focus(); }
+                    }
+                    Button {
+                        text: "Save";
+                        min-width: 0;
+                        clicked => {
+                            root.editing = false;
+                            Fans.rename-fan(card.id, name-field.text);
+                        }
+                    }
+                }
                 if card.is-group: TextField {
                     text: card.name;
                     height: 28px;
@@ -155,7 +253,7 @@ component FanCardView inherits Rectangle {
                 }
                 Text {
                     text: card.is-group ? card.duty
-                        : card.duty + (card.rpm != "" ? " · " + card.rpm : "") + (card.applying ? " · applying…" : "");
+                        : (card.chip-name != "" ? card.chip-name + " · " : "") + card.duty + (card.rpm != "" ? " · " + card.rpm : "") + (card.applying ? " · applying…" : "");
                     color: Theme.text-2;
                     font-size: Theme.size-caption;
                     wrap: word-wrap;
@@ -226,11 +324,16 @@ component FanCardView inherits Rectangle {
 component FanGrid inherits VerticalLayout {
     in property <[FanCard]> cards;
     in property <int> cols: 2;
+    // Width of one column, worked out by the page (from its own width, so the
+    // cards' content cannot change it).
+    in property <length> col-w;
     spacing: Theme.space-md;
     for row[r] in ceil(root.cards.length / root.cols): HorizontalLayout {
         spacing: Theme.space-md;
+        alignment: start;
+        // Equal columns, whatever each card's content would like.
         for c in root.cols: VerticalLayout {
-            horizontal-stretch: 1;
+            width: root.col-w;
             alignment: start;
             if r * root.cols + c < root.cards.length: FanCardView { card: root.cards[r * root.cols + c]; }
         }
@@ -262,8 +365,33 @@ component SensorTable inherits VerticalLayout {
     }
 }
 
-export component FansPage inherits VerticalLayout {
-    property <int> cols: root.width >= 1500px ? 3 : root.width >= 900px ? 2 : 1;
+export component FansPage inherits Rectangle {
+    // A fan card needs about 460 px for its name, group menu and mode buttons.
+    property <int> cols: root.width >= 1600px ? 3 : root.width >= 1080px ? 2 : 1;
+    // Page padding, the card's padding, and room for the scroll bar.
+    property <length> col-w: (root.width - 4 * Theme.space-lg - 14px - (root.cols - 1) * Theme.space-md) / root.cols;
+    // The dragged fan's name follows the pointer.
+    if Fans.drag-id != "": Rectangle {
+        z: 100;
+        x: Fans.drag-x - root.absolute-position.x + 12px;
+        y: Fans.drag-y - root.absolute-position.y + 8px;
+        width: ghost-text.preferred-width + 24px;
+        height: 30px;
+        border-radius: Theme.radius-sm;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Fans.drop-target > 0 ? Theme.accent : Theme.separator-strong;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: #00000060;
+        ghost-text := Text {
+            text: Fans.drop-target > 0 ? "Add " + Fans.drag-name + " to " + Fans.group-options[Fans.drop-target] : Fans.drag-name;
+            color: Theme.text;
+            font-size: Theme.size-body;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    VerticalLayout {
     PageHeader { title: "Fans & temperatures"; }
     ScrollView {
         vertical-stretch: 1;
@@ -293,14 +421,27 @@ export component FansPage inherits VerticalLayout {
                     padding: Theme.space-lg;
                     spacing: Theme.space-md;
                     HorizontalLayout {
+                        spacing: Theme.space-md;
                         Text { text: "Fan control"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
-                        if Fans.cards.length > 0: Button { text: "New group"; clicked => { Fans.add-group(); } }
+                        CheckBox {
+                            y: (parent.height - self.height) / 2;
+                            text: Fans.hidden-count > 0 ? "Hide inactive fans (" + Fans.hidden-count + " hidden)" : "Hide inactive fans";
+                            checked: Fans.hide-inactive;
+                            toggled(v) => { Fans.set-hide-inactive(v); }
+                        }
+                        Button { text: "New group"; clicked => { Fans.add-group(); } }
+                    }
+                    if Fans.group-cards.length > 0 && Fans.cards.length > 0: Text {
+                        text: "Drag a fan by its grip onto a group to add it. Inactive fans are the ones that have not turned since Task Manager started and are not controlled.";
+                        color: Theme.text-3;
+                        font-size: Theme.size-caption;
+                        wrap: word-wrap;
                     }
                     if Fans.cards.length == 0: Text { text: Fans.empty-text; color: Theme.text-2; font-size: Theme.size-body; wrap: word-wrap; }
                     if Fans.group-cards.length > 0: SectionTitle { text: "Groups"; }
-                    if Fans.group-cards.length > 0: FanGrid { cards: Fans.group-cards; cols: root.cols; }
+                    if Fans.group-cards.length > 0: FanGrid { cards: Fans.group-cards; cols: root.cols; col-w: root.col-w; }
                     if Fans.group-cards.length > 0 && Fans.cards.length > 0: SectionTitle { text: "Fans"; }
-                    FanGrid { cards: Fans.cards; cols: root.cols; }
+                    FanGrid { cards: Fans.cards; cols: root.cols; col-w: root.col-w; }
                     Note { text: "A fan in a group follows the group's Auto, Fixed or Curve setting. Fans return to Auto (BIOS control) whenever Task Manager closes. A curve whose temperature sensor disappears runs its fan at 100%."; }
                 }
             }
@@ -332,6 +473,7 @@ export component FansPage inherits VerticalLayout {
             }
         }
     }
+}
 }
 
 // --------------------------------------------------------- network limits

@@ -153,20 +153,25 @@ export component NavItem inherits Rectangle {
         background: Theme.accent;
         animate height { duration: Theme.dur; easing: cubic-bezier(0.16, 1, 0.3, 1); }
     }
+    // The icon keeps its place and the label fades while the sidebar's width
+    // animates, so nothing jumps when the window crosses the compact width.
+    clip: true;
     HorizontalLayout {
-        padding-left: compact ? 9px : 12px;
+        padding-left: 10px;
         spacing: 12px;
         Icon {
             source: root.icon;
             y: (parent.height - self.height) / 2;
             tint: active || ta.has-hover ? Theme.text : Theme.text-2;
         }
-        if !compact: Text {
+        Text {
             text: root.text;
             color: active ? Theme.text : Theme.text-2;
             font-size: Theme.size-body;
             vertical-alignment: center;
-            overflow: elide;
+            overflow: clip;
+            opacity: compact ? 0 : 1;
+            animate opacity { duration: Theme.dur; }
         }
     }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }

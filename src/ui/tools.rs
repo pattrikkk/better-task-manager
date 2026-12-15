@@ -122,6 +122,41 @@ fn curve_path(points: &[[f32; 2]]) -> String {
     out
 }
 
+/// Test builds: TM_FAKE_FANS=1 shows a motherboard with seven fans (three of
+/// them unplugged), to try the Fans page without administrator rights.
+fn fake_fans() -> Vec<Hardware> {
+    let mut sensors = vec![HwSensor {
+        id: "/fake/temperature/0".into(),
+        name: "CPU Package".into(),
+        kind: "Temperature".into(),
+        value: Some(48.0),
+        min: Some(35.0),
+        max: Some(71.0),
+        control: None,
+    }];
+    for (i, rpm) in [612.0, 1043.0, 0.0, 787.0, 0.0, 0.0, 1650.0].into_iter().enumerate() {
+        sensors.push(HwSensor {
+            id: format!("/fake/control/{i}"),
+            name: format!("Fan #{}", i + 1),
+            kind: "Control".into(),
+            value: Some(if rpm > 0.0 { 45.0 } else { 100.0 }),
+            min: None,
+            max: None,
+            control: Some(crate::hw::ControlInfo { mode: "Default".into(), software: None, min_value: Some(0.0), max_value: Some(100.0) }),
+        });
+        sensors.push(HwSensor {
+            id: format!("/fake/fan/{i}"),
+            name: format!("Fan #{}", i + 1),
+            kind: "Fan".into(),
+            value: Some(rpm),
+            min: None,
+            max: Some(rpm),
+            control: None,
+        });
+    }
+    vec![Hardware { id: "/fake".into(), name: "Test board".into(), kind: "SuperIO".into(), sensors }]
+}
+
 /// Group cards use ids "group:<id>".
 fn group_id(id: &str) -> Option<&str> {
     id.strip_prefix("group:")
@@ -186,6 +221,10 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
     let installing = st.installing_pawnio;
     let snap = st.snap.clone();
     drop(st);
+    let mut sensors = sensors;
+    if std::env::var_os("TM_FAKE_FANS").is_some() {
+        sensors.hardware.extend(fake_fans());
+    }
     let SensorsPayload { status, hardware, fans } = &sensors;
     let fancontrol = snap.as_ref().is_some_and(|s| s.processes.iter().any(|p| p.name.eq_ignore_ascii_case("fancontrol.exe")));
 
@@ -248,13 +287,13 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
 
     let settings = ui.core.settings();
     let groups = &settings.fan_groups;
-    let fan_name = |id: &str| -> Option<String> {
-        hardware.iter().find_map(|h| h.sensors.iter().find(|c| c.id == id).map(|c| format!("{} · {}", kind_label(&h.kind), c.name)))
-    };
+    let chip_name = |h: &Hardware, c: &HwSensor| format!("{} · {}", kind_label(&h.kind), c.name);
+    let display_name = |h: &Hardware, c: &HwSensor| settings.fan_names.get(&c.id).cloned().unwrap_or_else(|| chip_name(h, c));
+    let fan_name = |id: &str| -> Option<String> { hardware.iter().find_map(|h| h.sensors.iter().find(|c| c.id == id).map(|c| display_name(h, c))) };
     let value_of = |id: &str| hardware.iter().flat_map(|h| h.sensors.iter()).find(|c| c.id == id).and_then(|c| c.value);
 
     let mut group_cards = vec![];
-    for g in groups {
+    for (gi, g) in groups.iter().enumerate() {
         let id = format!("group:{}", g.id);
         let mode = mode_of(ui, &id);
         let first = g.members.first().and_then(|m| value_of(m));
@@ -281,12 +320,14 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
             temp_label: temp_label.into(),
             has_temp,
             is_group: true,
-            group_index: 0,
+            group_index: gi as i32 + 1,
             group_name: SharedString::new(),
+            chip_name: SharedString::new(),
         });
     }
 
     let mut cards = vec![];
+    let mut hidden = 0;
     for h in hardware.iter() {
         for c in h.sensors.iter().filter(|s| s.control.is_some()) {
             let group = groups.iter().position(|g| g.members.contains(&c.id));
@@ -295,11 +336,19 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
                 None => mode_of(ui, &c.id),
             };
             let rpm = fan_for(h, c).and_then(|r| r.value);
+            // Inactive: has not turned since the sensors started (nothing on the
+            // header), and nothing controls it. A fan that stops at idle (zero-RPM
+            // mode) stays, because it has turned before.
+            let ever_turned = fan_for(h, c).and_then(|r| r.max.or(r.value)).unwrap_or(0.0) >= 1.0;
+            if settings.hide_inactive_fans && !ever_turned && group.is_none() && mode == FanMode::Auto {
+                hidden += 1;
+                continue;
+            }
             let software = c.control.as_ref().is_some_and(|ci| ci.mode == "Software");
             let (mode_i, fixed, sensor_index, points, path, temp_x, temp_label, has_temp) = mode_fields(&mode, c.value, &temp_list, &sensor_ids);
             cards.push(FanCard {
                 id: c.id.clone().into(),
-                name: format!("{} · {}", kind_label(&h.kind), c.name).into(),
+                name: display_name(h, c).into(),
                 hw: h.name.clone().into(),
                 rpm: rpm.map(|r| format!("{} RPM", r.round())).unwrap_or_default().into(),
                 duty: c.value.map(|v| format!("{}%", v.round())).unwrap_or_else(|| "—".into()).into(),
@@ -315,6 +364,7 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
                 is_group: false,
                 group_index: group.map(|i| i as i32 + 1).unwrap_or(0),
                 group_name: group.map(|i| groups[i].name.clone()).unwrap_or_default().into(),
+                chip_name: if settings.fan_names.contains_key(&c.id) { chip_name(h, c).into() } else { SharedString::new() },
             });
         }
     }
@@ -347,6 +397,8 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
         }
     });
     g.set_group_options(ModelRc::new(VecModel::from(group_options)));
+    g.set_hide_inactive(settings.hide_inactive_fans);
+    g.set_hidden_count(hidden);
     g.set_sensor_options(ModelRc::new(VecModel::from(sensor_options)));
     g.set_empty_text(
         if status.state == "running" {
@@ -532,6 +584,28 @@ fn wire_fans(ui: &Rc<Ui>) {
             }
         }
         save_groups(&u, groups);
+    });
+    let u = ui.clone();
+    g.on_set_hide_inactive(move |on| {
+        if let Err(e) = u.core.edit_settings(|s| s.hide_inactive_fans = on) {
+            u.toast(e, true);
+        }
+        refresh_fans(&u);
+    });
+    let u = ui.clone();
+    g.on_rename_fan(move |id, name| {
+        let name = name.trim().to_string();
+        let id = id.to_string();
+        if let Err(e) = u.core.edit_settings(|s| {
+            if name.is_empty() {
+                s.fan_names.remove(&id);
+            } else {
+                s.fan_names.insert(id, name);
+            }
+        }) {
+            u.toast(e, true);
+        }
+        refresh_fans(&u);
     });
     let u = ui.clone();
     g.on_curve_commit(move |id| {

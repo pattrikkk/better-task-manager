@@ -213,7 +213,8 @@ export component AppWindow inherits Window {
             sidebar := Rectangle {
                 x: 0; y: 0; height: root.height - 32px; width: compact ? 56px : 216px;
                 background: Theme.sidebar;
-                animate width { duration: Theme.dur; }
+                animate width { duration: Theme.dur; easing: cubic-bezier(0.2, 0, 0, 1); }
+                clip: true;
                 VerticalLayout {
                     padding: 8px;
                     padding-top: 12px;
@@ -227,8 +228,9 @@ export component AppWindow inherits Window {
                             }
                             double-clicked => { Shell.toggle-maximize(); }
                         }
+                        clip: true;
                         HorizontalLayout {
-                            padding-left: compact ? 9px : 12px;
+                            padding-left: 10px;
                             spacing: 10px;
                             Icon {
                                 source: @image-url("icons/app.svg");
@@ -237,12 +239,15 @@ export component AppWindow inherits Window {
                                 y: (parent.height - self.height) / 2;
                                 tint: Theme.accent;
                             }
-                            if !compact: Text {
+                            Text {
                                 text: "Task Manager";
                                 color: Theme.text;
                                 font-size: Theme.size-headline;
                                 font-weight: 600;
                                 vertical-alignment: center;
+                                overflow: clip;
+                                opacity: compact ? 0 : 1;
+                                animate opacity { duration: Theme.dur; }
                             }
                         }
                     }

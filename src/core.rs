@@ -308,6 +308,13 @@ impl Core {
         s.save(&self.settings_path)
     }
 
+    /// Change any settings and save them.
+    pub fn edit_settings(&self, f: impl FnOnce(&mut crate::settings::Settings)) -> Result<(), String> {
+        let mut s = lock(&self.settings);
+        f(&mut s);
+        s.save(&self.settings_path)
+    }
+
     pub fn set_check_updates(&self, on: bool) -> Result<(), String> {
         let mut s = lock(&self.settings);
         s.check_updates = on;

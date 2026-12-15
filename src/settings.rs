@@ -94,6 +94,10 @@ pub struct Settings {
     pub fan_groups: Vec<FanGroup>,
     /// Look for a newer release on GitHub when Task Manager starts.
     pub check_updates: bool,
+    /// Fans page: leave out fans that report no speed and nothing controls.
+    pub hide_inactive_fans: bool,
+    /// Names the user gave fan controls (the chip only knows "Fan #2").
+    pub fan_names: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -136,6 +140,8 @@ impl Default for Settings {
             run_in_background: true,
             fan_groups: Vec::new(),
             check_updates: true,
+            hide_inactive_fans: false,
+            fan_names: HashMap::new(),
         }
     }
 }
