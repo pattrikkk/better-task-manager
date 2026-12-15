@@ -109,6 +109,7 @@ component HeaderCell inherits Rectangle {
 component ProcRowView inherits Rectangle {
     in property <ProcRow> item;
     in property <int> index;
+    in property <bool> show-status: true;
     height: 32px;
     background: item.selected ? Theme.accent-soft : ta.has-hover && item.kind != 0 ? Theme.row-hover : transparent;
     animate background { duration: Theme.dur-fast; }
@@ -216,7 +217,7 @@ component ProcRowView inherits Rectangle {
             }
         }
         // Status
-        HorizontalLayout {
+        if root.show-status: HorizontalLayout {
             width: 116px;
             padding-left: 12px;
             spacing: 4px;
@@ -266,8 +267,8 @@ component DetailsPanel inherits Rectangle {
             padding: Theme.space-md;
             spacing: 12px;
             ProcIcon {
-                width: 36px;
-                height: 36px;
+                width: 32px;
+                height: 32px;
                 border-radius: 8px;
                 y: 0;
                 icon: Procs.panel-icon;
@@ -380,7 +381,15 @@ component DetailsPanel inherits Rectangle {
     }
 }
 
-export component ProcessesPage inherits VerticalLayout {
+export component ProcessesPage inherits Rectangle {
+    // Column widths: name (min) + status + PID + CPU + memory + disk (+ GPU).
+    property <length> cols-min: 160px + 70px + 76px + 96px + 96px + (Procs.has-gpu ? 70px : 0px);
+    property <length> pad: 2 * Theme.space-lg;
+    property <length> panel-w: 320px;
+    // The panel sits beside the table when both fit, otherwise it floats over it.
+    property <bool> docked: Procs.panel-open && root.width - pad - panel-w - Theme.space-md >= cols-min + 40px;
+    property <bool> show-status: root.width - pad - (docked ? panel-w + Theme.space-md : 0px) >= cols-min + 116px + 120px;
+    VerticalLayout {
     PageHeader {
         title: "Processes";
         subtitle: Procs.running + " running";
@@ -424,7 +433,7 @@ export component ProcessesPage inherits VerticalLayout {
                         height: 56px;
                         HorizontalLayout {
                             HeaderCell { key: "name"; label: "Name"; align-right: false; horizontal-stretch: 1; min-width: 160px; }
-                            HeaderCell { key: "status"; label: "Status"; align-right: false; sortable: false; width: 116px; }
+                            if root.show-status: HeaderCell { key: "status"; label: "Status"; align-right: false; sortable: false; width: 116px; }
                             HeaderCell { key: "pid"; label: "PID"; width: 70px; }
                             HeaderCell { key: "cpu"; label: "CPU"; total: Procs.total-cpu; width: 76px; }
                             HeaderCell { key: "memory"; label: "Memory"; total: Procs.total-mem; width: 96px; }
@@ -441,6 +450,7 @@ export component ProcessesPage inherits VerticalLayout {
                             for row[i] in Procs.rows: ProcRowView {
                                 item: row;
                                 index: i;
+                                show-status: root.show-status;
                             }
                         }
                         if Procs.rows.length == 0: Text {
@@ -454,11 +464,26 @@ export component ProcessesPage inherits VerticalLayout {
                 }
             }
         }
-        if Procs.panel-open: DetailsPanel {
+        if root.docked: DetailsPanel {
             opacity: 0;
             init => { self.opacity = 1; }
             animate opacity { duration: Theme.dur-enter; easing: cubic-bezier(0.16, 1, 0.3, 1); }
         }
+    }
+    }
+
+    // Narrow window: the panel floats over the right side of the table.
+    if Procs.panel-open && !root.docked: DetailsPanel {
+        x: root.width - Theme.space-lg - self.width;
+        y: 36px + 32px + Theme.space-md;
+        width: min(root.panel-w, root.width - 2 * Theme.space-lg);
+        height: root.height - self.y - Theme.space-md;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.shadow;
+        opacity: 0;
+        init => { self.opacity = 1; }
+        animate opacity { duration: Theme.dur-enter; easing: cubic-bezier(0.16, 1, 0.3, 1); }
     }
 
     // Keep the keyboard-selected row visible.

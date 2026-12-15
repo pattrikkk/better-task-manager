@@ -6,7 +6,6 @@ use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::format;
 use super::Ui;
-use crate::engine::HISTORY_LEN;
 use crate::hw::Hardware;
 use crate::{BarItem, Chart, CoreBar, Metric, Perf, PerfTile, Theme};
 
@@ -30,20 +29,17 @@ fn paths(values: &[f64], max: f64) -> (String, String) {
     if values.is_empty() {
         return (String::new(), String::new());
     }
-    let len = HISTORY_LEN.max(values.len());
-    let offset = len - values.len();
-    let pt = |i: usize, v: f64| {
-        let x = (offset + i) as f64 / (len - 1) as f64 * 100.0;
-        let y = 100.0 - (v.clamp(0.0, max) / max) * 100.0;
-        (x, y)
-    };
+    // The samples so far always span the whole chart, from the left edge to the right.
+    let single = [values[0], values[0]];
+    let values = if values.len() == 1 { &single[..] } else { values };
+    let last = (values.len() - 1) as f64;
     let mut line = String::with_capacity(values.len() * 14);
     for (i, &v) in values.iter().enumerate() {
-        let (x, y) = pt(i, v);
+        let x = i as f64 / last * 100.0;
+        let y = 100.0 - (v.clamp(0.0, max) / max) * 100.0;
         line.push_str(&format!("{}{x:.2} {y:.2} ", if i == 0 { "M " } else { "L " }));
     }
-    let (x0, _) = pt(0, 0.0);
-    let fill = format!("{line}L 100 100 L {x0:.2} 100 Z");
+    let fill = format!("{line}L 100 100 L 0 100 Z");
     (line, fill)
 }
 
@@ -127,7 +123,7 @@ fn chart(
         color2,
         legend: legend.0.into(),
         legend2: legend.1.into(),
-        count: HISTORY_LEN as i32,
+        count: a.len() as i32,
         hover: ModelRc::new(VecModel::from(hover)),
         height: height,
     }

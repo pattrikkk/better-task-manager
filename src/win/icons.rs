@@ -1,4 +1,4 @@
-//! Executable icons as RGBA pixels (32x32), for the process list.
+//! Executable icons as RGBA pixels at the exact size they are shown, for the process list.
 
 use std::mem::size_of;
 
@@ -8,7 +8,9 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_NORMAL, FILE_FLAGS_AND_ATTRIBUTES};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
-use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_USEFILEATTRIBUTES};
+use windows::Win32::UI::Shell::{
+    SHDefExtractIconW, SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_SMALLICON, SHGFI_USEFILEATTRIBUTES,
+};
 use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO};
 
 use super::Wide;
@@ -22,16 +24,31 @@ pub struct IconPixels {
 }
 
 /// The icon Explorer shows for this file; `None` where Windows has none.
-pub fn icon_for(path: &str) -> Option<IconPixels> {
-    shell_icon(path, false)
+pub fn icon_for(path: &str, size: u32) -> Option<IconPixels> {
+    // The executable's own icon at exactly `size` pixels: Windows picks the
+    // closest image and scales it well, so it stays sharp (no blurry downscale).
+    let w = Wide::new(path);
+    let mut icon = HICON::default();
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let hr = SHDefExtractIconW(w.pcwstr(), 0, 0, Some(&mut icon), None, size & 0xFFFF);
+        if hr.is_ok() && hr.0 == 0 && !icon.is_invalid() {
+            let px = hicon_to_rgba(icon);
+            let _ = DestroyIcon(icon);
+            if px.is_some() {
+                return px;
+            }
+        }
+    }
+    shell_icon(path, false, size <= 20)
 }
 
 /// Generic application icon (for processes without a readable image path).
 pub fn default_icon() -> Option<IconPixels> {
-    shell_icon(".exe", true)
+    shell_icon(".exe", true, false)
 }
 
-fn shell_icon(path: &str, generic: bool) -> Option<IconPixels> {
+fn shell_icon(path: &str, generic: bool, small: bool) -> Option<IconPixels> {
     let w = Wide::new(path);
     let mut info = SHFILEINFOW::default();
     unsafe {
@@ -47,7 +64,7 @@ fn shell_icon(path: &str, generic: bool) -> Option<IconPixels> {
             attrs,
             Some(&mut info),
             size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON | SHGFI_LARGEICON | extra,
+            SHGFI_ICON | if small { SHGFI_SMALLICON } else { SHGFI_LARGEICON } | extra,
         );
         if ok == 0 || info.hIcon.is_invalid() {
             return None;
@@ -124,9 +141,13 @@ unsafe fn hicon_to_rgba(icon: HICON) -> Option<IconPixels> {
 mod tests {
     #[test]
     fn extracts_explorer_icon_and_default() {
-        let e = super::icon_for(r"C:\Windows\explorer.exe").expect("explorer icon");
-        assert_eq!(e.rgba.len(), (e.width * e.height * 4) as usize);
-        assert!(e.width >= 16 && e.rgba.chunks(4).any(|p| p[3] > 0));
+        for size in [16, 20, 32] {
+            let e = super::icon_for(r"C:\Windows\explorer.exe", size).expect("explorer icon");
+            assert_eq!(e.rgba.len(), (e.width * e.height * 4) as usize);
+            // Exactly the size asked for, so nothing gets rescaled (and blurred) later.
+            assert_eq!((e.width, e.height), (size, size));
+            assert!(e.rgba.chunks(4).any(|p| p[3] > 0));
+        }
         assert!(super::default_icon().is_some());
     }
 }

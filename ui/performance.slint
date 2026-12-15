@@ -83,6 +83,7 @@ component Tile inherits Rectangle {
 
 component ChartView inherits VerticalLayout {
     in property <Chart> chart;
+    in property <float> grow: 1;
     spacing: 6px;
     HorizontalLayout {
         Text { text: chart.title; color: Theme.text-2; font-size: Theme.size-caption; }
@@ -90,7 +91,7 @@ component ChartView inherits VerticalLayout {
         Text { text: chart.max-label; color: Theme.text-3; font-size: Theme.size-caption; }
     }
     plot := Rectangle {
-        height: chart.height;
+        height: chart.height * root.grow;
         border-radius: Theme.radius-sm;
         border-width: 1px;
         border-color: Theme.separator;
@@ -204,6 +205,8 @@ component BarView inherits VerticalLayout {
 }
 
 export component PerformancePage inherits VerticalLayout {
+    // Taller window (e.g. maximized): taller charts.
+    property <float> grow: clamp((root.height - 520px) / 300px, 1, 2.2);
     PageHeader { title: "Performance"; }
     HorizontalLayout {
         padding-left: Theme.space-lg;
@@ -255,7 +258,7 @@ export component PerformancePage inherits VerticalLayout {
                             horizontal-stretch: 1;
                         }
                     }
-                    for c in Perf.charts: ChartView { chart: c; }
+                    for c in Perf.charts: ChartView { chart: c; grow: root.grow; }
                     // Stats in rows of four.
                     for row[r] in ceil(Perf.stats.length / 4): HorizontalLayout {
                         spacing: Theme.space-md;

@@ -189,7 +189,7 @@ fn render_panel(ui: &Rc<Ui>, pid: u32, row: Option<&ProcessRow>) {
     let details = st.panel_details.as_ref().filter(|d| d.pid == pid);
     let name = row.map(|r| r.name.clone()).or_else(|| details.map(|d| d.name.clone())).unwrap_or_else(|| format!("PID {pid}"));
     let exe = row.and_then(|r| r.exe.clone()).or_else(|| details.and_then(|d| d.exe.clone()));
-    let icon = icons::get(exe.as_deref());
+    let icon = icons::get_large(exe.as_deref());
     let (letter, tile) = icons::letter_tile(&name);
     g.set_panel_title(row.and_then(|r| r.window_title.clone()).unwrap_or_else(|| name.clone()).into());
     g.set_panel_subtitle(format!("{name} · PID {pid}").into());

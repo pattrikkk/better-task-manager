@@ -271,6 +271,8 @@ impl Ui {
 
     /// Re-render whatever page is showing from the latest data.
     pub fn refresh_page(self: &Rc<Self>) {
+        // Follows the window to a monitor with another scale; icons reload at the new size.
+        icons::set_scale(self.window().window().scale_factor());
         let page = self.st.borrow().page.clone();
         match page.as_str() {
             "processes" => processes::refresh(self),
@@ -383,13 +385,18 @@ fn hwnd_of(w: &slint::Window) -> Option<windows::Win32::Foundation::HWND> {
     }
 }
 
-/// Dark or light window border and system menu, matching the theme.
+/// Dark or light window border and system menu, matching the theme, and
+/// Windows 11's rounded corners (a frameless window does not get them by itself).
 fn set_dark_title(w: &AppWindow, dark: bool) {
-    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    };
     let Some(hwnd) = hwnd_of(w.window()) else { return };
     let v: i32 = dark as i32;
+    let round = DWMWCP_ROUND;
     unsafe {
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &v as *const _ as _, 4);
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const _ as _, std::mem::size_of_val(&round) as u32);
     }
 }
 
@@ -518,6 +525,15 @@ fn wire_shell(ui: &Rc<Ui>) {
 }
 
 pub fn run(core: Arc<Core>) -> Result<(), slint::PlatformError> {
+    // Skia drawing on the CPU: hinted, sharp text, and about the same memory as
+    // Slint's own software renderer (the GPU renderers cost 150+ MB of driver memory).
+    // SLINT_BACKEND still overrides it.
+    if std::env::var_os("SLINT_BACKEND").is_none() {
+        let picked = slint::BackendSelector::new().backend_name("winit".into()).renderer_name("skia-software".into()).select();
+        if picked.is_err() {
+            let _ = slint::BackendSelector::new().backend_name("winit".into()).renderer_name("software".into()).select();
+        }
+    }
     let w = AppWindow::new()?;
     let ui = Rc::new(Ui {
         core: core.clone(),

@@ -1,7 +1,7 @@
 //! Process icons: extracted on a worker thread (shell calls can be slow),
 //! turned into images on the interface thread and cached by path.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::mpsc;
 
@@ -15,15 +15,28 @@ enum Entry {
     Missing,
 }
 
+/// Logical sizes the interface shows icons at (list rows, details panel).
+pub const SMALL: f32 = 16.0;
+pub const LARGE: f32 = 32.0;
+
 thread_local! {
-    static CACHE: RefCell<HashMap<String, Entry>> = RefCell::new(HashMap::new());
-    static WORKER: RefCell<Option<mpsc::Sender<String>>> = const { RefCell::new(None) };
+    static CACHE: RefCell<HashMap<(String, u32), Entry>> = RefCell::new(HashMap::new());
+    static WORKER: RefCell<Option<mpsc::Sender<(String, u32)>>> = const { RefCell::new(None) };
+    static SCALE: Cell<f32> = const { Cell::new(1.0) };
+}
+
+/// The window's scale factor, so icons are extracted at their real pixel size.
+pub fn set_scale(scale: f32) {
+    if (SCALE.with(Cell::get) - scale).abs() > 0.01 {
+        SCALE.with(|s| s.set(scale));
+        CACHE.with(|c| c.borrow_mut().clear());
+    }
 }
 
 /// Start the worker. `loaded` runs on the interface thread whenever new icons
 /// arrive, so the lists can refresh.
 pub fn init(loaded: impl Fn() + Clone + Send + 'static) {
-    let (tx, rx) = mpsc::channel::<String>();
+    let (tx, rx) = mpsc::channel::<(String, u32)>();
     WORKER.with(|w| *w.borrow_mut() = Some(tx));
     std::thread::Builder::new()
         .name("icons".into())
@@ -34,18 +47,18 @@ pub fn init(loaded: impl Fn() + Clone + Send + 'static) {
                 while let Ok(more) = rx.try_recv() {
                     batch.push(more);
                 }
-                let results: Vec<(String, Option<IconPixels>)> =
-                    batch.into_iter().map(|p| { let px = icons::icon_for(&p); (p, px) }).collect();
+                let results: Vec<((String, u32), Option<IconPixels>)> =
+                    batch.into_iter().map(|(p, size)| { let px = icons::icon_for(&p, size); ((p, size), px) }).collect();
                 let loaded = loaded.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     CACHE.with(|c| {
                         let mut c = c.borrow_mut();
-                        for (path, px) in results {
+                        for ((path, size), px) in results {
                             let entry = match px {
                                 Some(px) => Entry::Ready(to_image(&px)),
                                 None => Entry::Missing,
                             };
-                            c.insert(path.to_ascii_lowercase(), entry);
+                            c.insert((path.to_ascii_lowercase(), size), entry);
                         }
                     });
                     loaded();
@@ -60,10 +73,20 @@ fn to_image(px: &IconPixels) -> Image {
     Image::from_rgba8(buf)
 }
 
-/// The icon for an executable path if it is ready; queues it otherwise.
+/// The list-size icon for an executable path if it is ready; queues it otherwise.
 pub fn get(path: Option<&str>) -> Option<Image> {
+    get_sized(path, SMALL)
+}
+
+/// The details-panel icon.
+pub fn get_large(path: Option<&str>) -> Option<Image> {
+    get_sized(path, LARGE)
+}
+
+fn get_sized(path: Option<&str>, logical: f32) -> Option<Image> {
     let path = path?;
-    let key = path.to_ascii_lowercase();
+    let size = (logical * SCALE.with(Cell::get)).round() as u32;
+    let key = (path.to_ascii_lowercase(), size);
     CACHE.with(|c| {
         let mut c = c.borrow_mut();
         match c.get(&key) {
@@ -73,7 +96,7 @@ pub fn get(path: Option<&str>) -> Option<Image> {
                 c.insert(key, Entry::Pending);
                 WORKER.with(|w| {
                     if let Some(tx) = w.borrow().as_ref() {
-                        let _ = tx.send(path.to_string());
+                        let _ = tx.send((path.to_string(), size));
                     }
                 });
                 None

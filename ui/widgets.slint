@@ -17,8 +17,9 @@ export component ProcIcon inherits Rectangle {
     in property <bool> has-icon;
     in property <string> letter;
     in property <color> tile;
-    width: 18px;
-    height: 18px;
+    // 16 px: icons are extracted at exactly this size (times the display scale).
+    width: 16px;
+    height: 16px;
     border-radius: 4px;
     background: has-icon ? transparent : tile;
     if has-icon: Image {

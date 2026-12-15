@@ -38,8 +38,9 @@ ui/                   Slint markup: theme tokens, widgets, one file per page
 hwhelper/             HwHelper.cs: small .NET Framework process around LibreHardwareMonitorLib
 ```
 
-The window is drawn by Slint's software renderer. It uses far less memory than the GPU renderer
-(about 20 MB against about 170 MB, because the OpenGL driver alone takes over 100 MB) and it only redraws what changed.
+The window is drawn by Skia on the CPU (Slint's `skia-software` renderer): hinted, sharp text at about the same memory
+as Slint's own software renderer (about 24 MB). The GPU renderers cost 150+ MB, mostly graphics driver memory.
+Set `SLINT_BACKEND=winit-software` to use Slint's own renderer instead.
 
 ### Safety
 - Every action that changes a process (end, priority, efficiency, suspend) is re-checked in Rust against the PID **and** its start time, so a reused PID is never touched.
