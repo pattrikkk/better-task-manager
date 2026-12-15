@@ -90,11 +90,53 @@ pub struct Settings {
     /// Closing the window keeps Task Manager running in the tray
     /// (fan curves, network limits and the overlay keep working).
     pub run_in_background: bool,
+    /// Fans controlled together: the group's mode overrides each member's own.
+    pub fan_groups: Vec<FanGroup>,
+    /// Look for a newer release on GitHub when Task Manager starts.
+    pub check_updates: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FanGroup {
+    pub id: String,
+    pub name: String,
+    /// Fan control ids.
+    pub members: Vec<String>,
+    pub mode: FanMode,
+}
+
+impl Settings {
+    /// The mode each control runs in: its group's, else its own. Auto is left out.
+    pub fn effective_fans(&self) -> HashMap<String, FanMode> {
+        let mut out = self.fans.clone();
+        for g in &self.fan_groups {
+            for m in &g.members {
+                if g.mode == FanMode::Auto {
+                    out.remove(m);
+                } else {
+                    out.insert(m.clone(), g.mode.clone());
+                }
+            }
+        }
+        out
+    }
+
+    pub fn group_of(&self, control: &str) -> Option<&FanGroup> {
+        self.fan_groups.iter().find(|g| g.members.iter().any(|m| m == control))
+    }
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { overlay: OverlaySettings::default(), fans: HashMap::new(), always_on_top: false, update_ms: 1000, run_in_background: true }
+        Self {
+            overlay: OverlaySettings::default(),
+            fans: HashMap::new(), always_on_top: false,
+            update_ms: 1000,
+            run_in_background: true,
+            fan_groups: Vec::new(),
+            check_updates: true,
+        }
     }
 }
 

@@ -275,7 +275,7 @@ export component Slider inherits Rectangle {
     // The saved value; while dragging the slider shows `current` instead.
     in property <float> value;
     // What the slider shows right now (follows the pointer while dragging).
-    out property <float> current: ta.pressed ? drag-value : value;
+    out property <float> current: ta.dragging ? drag-value : value;
     callback changed(float);
     callback released(float);
     property <float> drag-value;
@@ -328,16 +328,26 @@ export component Slider inherits Rectangle {
                 root.changed(v);
             }
         }
+        // Only a press that started on this slider may end in `released`: a release
+        // that arrives without one (the slider was rebuilt mid-drag) must not save
+        // the untouched drag value.
+        property <bool> dragging;
         pointer-event(e) => {
-            if (e.kind == PointerEventKind.down) {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                self.dragging = true;
                 root.drag-value = root.value;
                 self.set-from(self.mouse-x);
-            } else if (e.kind == PointerEventKind.up) {
+            } else if (e.kind == PointerEventKind.up && self.dragging) {
+                self.dragging = false;
+                root.released(root.drag-value);
+            } else if (e.kind == PointerEventKind.cancel && self.dragging) {
+                // Taken over (for example by scrolling): keep what was chosen.
+                self.dragging = false;
                 root.released(root.drag-value);
             }
         }
         moved => {
-            if (self.pressed) {
+            if (self.pressed && self.dragging) {
                 self.set-from(self.mouse-x);
             }
         }

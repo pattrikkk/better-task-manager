@@ -96,6 +96,7 @@ pub struct Core {
     sensors: Mutex<SensorsPayload>,
     helper: Mutex<Option<HwHelper>>,
     restart_hw: AtomicBool,
+    ui_wants_hw: AtomicBool,
     shutting_down: AtomicBool,
     suspended: Mutex<HashSet<(u32, u64)>>,
     frames: Mutex<Option<fps::FrameCounter>>,
@@ -122,6 +123,8 @@ impl Core {
             sensors: Mutex::new(SensorsPayload { fans: settings.fans.clone(), ..Default::default() }),
             helper: Mutex::new(None),
             restart_hw: AtomicBool::new(false),
+            // Until the interface says otherwise (it starts on Processes).
+            ui_wants_hw: AtomicBool::new(false),
             shutting_down: AtomicBool::new(false),
             suspended: Mutex::new(HashSet::new()),
             frames: Mutex::new(None),
@@ -280,6 +283,34 @@ impl Core {
             s.fans.insert(control.to_string(), mode);
         }
         lock(&self.sensors).fans = s.fans.clone();
+        s.save(&self.settings_path)
+    }
+
+    /// The interface shows something that needs sensor readings (Fans or Performance page).
+    pub fn set_ui_wants_hardware(&self, on: bool) {
+        self.ui_wants_hw.store(on, Ordering::SeqCst);
+    }
+
+    /// Whether the hardware helper should run: a page needs it, a fan is
+    /// controlled, or the overlay shows temperatures.
+    pub fn hardware_wanted(&self) -> bool {
+        if self.ui_wants_hw.load(Ordering::SeqCst) {
+            return true;
+        }
+        let s = lock(&self.settings);
+        !s.effective_fans().is_empty()
+            || (s.overlay.visible && s.overlay.metrics.iter().any(|m| m == "cpuTemp" || m == "gpuTemp"))
+    }
+
+    pub fn set_fan_groups(&self, groups: Vec<crate::settings::FanGroup>) -> Result<(), String> {
+        let mut s = lock(&self.settings);
+        s.fan_groups = groups;
+        s.save(&self.settings_path)
+    }
+
+    pub fn set_check_updates(&self, on: bool) -> Result<(), String> {
+        let mut s = lock(&self.settings);
+        s.check_updates = on;
         s.save(&self.settings_path)
     }
 
@@ -452,6 +483,7 @@ impl Core {
             .spawn(move || {
                 let mut fans = FanController::default();
                 let mut retry_at = Instant::now();
+                let mut idle_since: Option<Instant> = None;
                 let set_status = |core: &Core, st: &str, err: Option<String>| {
                     let mut s = lock(&core.sensors);
                     s.status.state = st.into();
@@ -470,6 +502,26 @@ impl Core {
                         retry_at = Instant::now();
                     }
                     let running = lock(&core.helper).is_some();
+                    // The helper (a .NET process, about 25 MB) runs only while something
+                    // uses its readings; it stops 15 s after the last use.
+                    if core.hardware_wanted() {
+                        idle_since = None;
+                    } else {
+                        let since = *idle_since.get_or_insert_with(Instant::now);
+                        if running && since.elapsed() >= Duration::from_secs(15) {
+                            lock(&core.helper).take();
+                            fans = FanController::default();
+                            let mut sn = lock(&core.sensors);
+                            sn.hardware.clear();
+                            sn.status.state = "idle".into();
+                            drop(sn);
+                            push(&core);
+                        }
+                        if !running || since.elapsed() >= Duration::from_secs(15) {
+                            thread::sleep(Duration::from_millis(500));
+                            continue;
+                        }
+                    }
                     if !running {
                         if Instant::now() < retry_at {
                             thread::sleep(Duration::from_millis(250));
@@ -495,7 +547,7 @@ impl Core {
                         }
                     }
                     let tick = Instant::now();
-                    let modes = lock(&core.settings).fans.clone();
+                    let modes = lock(&core.settings).effective_fans();
                     let result = {
                         let mut guard = lock(&core.helper);
                         match guard.as_mut() {
@@ -523,7 +575,7 @@ impl Core {
                             {
                                 let mut s = lock(&core.sensors);
                                 s.hardware = hardware;
-                                s.fans = modes;
+                                s.fans = lock(&core.settings).fans.clone();
                             }
                             push(&core);
                         }

@@ -1,6 +1,6 @@
 [package]
 name = "task-manager"
-version = "0.3.7"
+version = "0.3.8"
 description = "A Windows task manager"
 edition = "2021"
 

@@ -122,9 +122,60 @@ fn curve_path(points: &[[f32; 2]]) -> String {
     out
 }
 
+/// Group cards use ids "group:<id>".
+fn group_id(id: &str) -> Option<&str> {
+    id.strip_prefix("group:")
+}
+
 fn mode_of(ui: &Ui, id: &str) -> FanMode {
-    let st = ui.st.borrow();
-    st.fan_edits.get(id).cloned().or_else(|| st.sensors.fans.get(id).cloned()).unwrap_or(FanMode::Auto)
+    if let Some(edit) = ui.st.borrow().fan_edits.get(id).cloned() {
+        return edit;
+    }
+    if let Some(gid) = group_id(id) {
+        return ui.core.settings().fan_groups.iter().find(|g| g.id == gid).map(|g| g.mode.clone()).unwrap_or(FanMode::Auto);
+    }
+    ui.st.borrow().sensors.fans.get(id).cloned().unwrap_or(FanMode::Auto)
+}
+
+thread_local! {
+    /// Models kept for the life of the page, so cards (and a slider or curve
+    /// point being dragged) are updated in place instead of rebuilt.
+    static FAN_MODELS: (Rc<VecModel<FanCard>>, Rc<VecModel<FanCard>>) = (Rc::new(VecModel::default()), Rc::new(VecModel::default()));
+    static POINT_MODELS: std::cell::RefCell<HashMap<String, Rc<VecModel<CurvePoint>>>> = Default::default();
+}
+
+fn points_model(id: &str, pts: Vec<CurvePoint>) -> ModelRc<CurvePoint> {
+    POINT_MODELS.with(|m| {
+        let model = m.borrow_mut().entry(id.to_string()).or_insert_with(|| Rc::new(VecModel::default())).clone();
+        super::sync_model(&model, pts);
+        ModelRc::from(model)
+    })
+}
+
+/// Card fields that depend on the mode: (mode, fixed %, sensor index, points, path, temp x, temp label, has temp).
+type ModeFields = (i32, f32, i32, Vec<CurvePoint>, String, f32, String, bool);
+
+fn mode_fields(mode: &FanMode, current_duty: Option<f32>, temp_list: &[(&Hardware, &HwSensor)], sensor_ids: &[String]) -> ModeFields {
+    match mode {
+        FanMode::Auto => (0, current_duty.unwrap_or(50.0), -1, vec![], String::new(), 0.0, String::new(), false),
+        FanMode::Fixed { percent } => (1, *percent, -1, vec![], String::new(), 0.0, String::new(), false),
+        FanMode::Curve { sensor, points } => {
+            let idx = sensor_ids.iter().position(|x| x == sensor).map(|i| i as i32).unwrap_or(-1);
+            let cur = temp_list.iter().find(|(_, s)| &s.id == sensor).and_then(|(_, s)| s.value);
+            let pts = points.iter().map(|[t, v]| CurvePoint { x: (t - T_MIN) / (T_MAX - T_MIN), y: v / 100.0 }).collect::<Vec<_>>();
+            let label = cur.map(|t| format!("{} → {:.0}%", format::temp(t), crate::hw::curve_value(points, t))).unwrap_or_default();
+            (
+                2,
+                0.0,
+                idx,
+                pts,
+                curve_path(points),
+                cur.map(|t| ((t - T_MIN) / (T_MAX - T_MIN)).clamp(0.0, 1.0)).unwrap_or(0.0),
+                label,
+                cur.is_some(),
+            )
+        }
+    }
 }
 
 pub fn refresh_fans(ui: &Rc<Ui>) {
@@ -195,37 +246,57 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
     let sensor_ids: Vec<String> = temp_list.iter().map(|(_, s)| s.id.clone()).collect();
     let sensor_options: Vec<SharedString> = temp_list.iter().map(|(h, s)| format!("{} · {}", kind_label(&h.kind), s.name).into()).collect();
 
+    let settings = ui.core.settings();
+    let groups = &settings.fan_groups;
+    let fan_name = |id: &str| -> Option<String> {
+        hardware.iter().find_map(|h| h.sensors.iter().find(|c| c.id == id).map(|c| format!("{} · {}", kind_label(&h.kind), c.name)))
+    };
+    let value_of = |id: &str| hardware.iter().flat_map(|h| h.sensors.iter()).find(|c| c.id == id).and_then(|c| c.value);
+
+    let mut group_cards = vec![];
+    for g in groups {
+        let id = format!("group:{}", g.id);
+        let mode = mode_of(ui, &id);
+        let first = g.members.first().and_then(|m| value_of(m));
+        let (mode_i, fixed, sensor_index, points, path, temp_x, temp_label, has_temp) = mode_fields(&mode, first, &temp_list, &sensor_ids);
+        let names: Vec<String> = g.members.iter().filter_map(|m| fan_name(m)).collect();
+        group_cards.push(FanCard {
+            id: id.clone().into(),
+            name: g.name.clone().into(),
+            hw: SharedString::new(),
+            rpm: SharedString::new(),
+            duty: match names.len() {
+                0 => "No fans yet. Add fans with the Group menu on their cards.".to_string(),
+                1 => format!("1 fan: {}", names[0]),
+                n => format!("{n} fans: {}", names.join(", ")),
+            }
+            .into(),
+            applying: false,
+            mode: mode_i,
+            fixed,
+            sensor_index,
+            points: points_model(&id, points),
+            path: path.into(),
+            temp_x,
+            temp_label: temp_label.into(),
+            has_temp,
+            is_group: true,
+            group_index: 0,
+            group_name: SharedString::new(),
+        });
+    }
+
     let mut cards = vec![];
     for h in hardware.iter() {
         for c in h.sensors.iter().filter(|s| s.control.is_some()) {
-            let mode = mode_of(ui, &c.id);
+            let group = groups.iter().position(|g| g.members.contains(&c.id));
+            let mode = match group {
+                Some(gi) => mode_of(ui, &format!("group:{}", groups[gi].id)),
+                None => mode_of(ui, &c.id),
+            };
             let rpm = fan_for(h, c).and_then(|r| r.value);
             let software = c.control.as_ref().is_some_and(|ci| ci.mode == "Software");
-            let (mode_i, fixed, sensor_index, points, path, temp_x, temp_label, has_temp) = match &mode {
-                FanMode::Auto => (0, c.value.unwrap_or(50.0), -1, vec![], String::new(), 0.0, String::new(), false),
-                FanMode::Fixed { percent } => (1, *percent, -1, vec![], String::new(), 0.0, String::new(), false),
-                FanMode::Curve { sensor, points } => {
-                    let idx = sensor_ids.iter().position(|x| x == sensor).map(|i| i as i32).unwrap_or(-1);
-                    let cur = temp_list.iter().find(|(_, s)| &s.id == sensor).and_then(|(_, s)| s.value);
-                    let pts = points
-                        .iter()
-                        .map(|[t, v]| CurvePoint { x: (t - T_MIN) / (T_MAX - T_MIN), y: v / 100.0 })
-                        .collect::<Vec<_>>();
-                    let label = cur
-                        .map(|t| format!("{} → {:.0}%", format::temp(t), crate::hw::curve_value(points, t)))
-                        .unwrap_or_default();
-                    (
-                        2,
-                        0.0,
-                        idx,
-                        pts,
-                        curve_path(points),
-                        cur.map(|t| ((t - T_MIN) / (T_MAX - T_MIN)).clamp(0.0, 1.0)).unwrap_or(0.0),
-                        label,
-                        cur.is_some(),
-                    )
-                }
-            };
+            let (mode_i, fixed, sensor_index, points, path, temp_x, temp_label, has_temp) = mode_fields(&mode, c.value, &temp_list, &sensor_ids);
             cards.push(FanCard {
                 id: c.id.clone().into(),
                 name: format!("{} · {}", kind_label(&h.kind), c.name).into(),
@@ -236,14 +307,19 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
                 mode: mode_i,
                 fixed,
                 sensor_index,
-                points: ModelRc::new(VecModel::from(points)),
-                path: path.into(),
+                points: points_model(&c.id, if group.is_some() { vec![] } else { points }),
+                path: if group.is_some() { SharedString::new() } else { path.into() },
                 temp_x,
                 temp_label: temp_label.into(),
                 has_temp,
+                is_group: false,
+                group_index: group.map(|i| i as i32 + 1).unwrap_or(0),
+                group_name: group.map(|i| groups[i].name.clone()).unwrap_or_default().into(),
             });
         }
     }
+    let mut group_options: Vec<SharedString> = vec!["No group".into()];
+    group_options.extend(groups.iter().map(|g| SharedString::from(g.name.as_str())));
 
     let sensor_row = |h: &Hardware, s: &HwSensor, unit: &dyn Fn(Option<f32>) -> String| Sensor {
         label: s.name.clone().into(),
@@ -262,7 +338,15 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
         .collect();
 
     g.set_banners(ModelRc::new(VecModel::from(banners)));
-    g.set_cards(ModelRc::new(VecModel::from(cards)));
+    FAN_MODELS.with(|(gm, fm)| {
+        super::sync_model(gm, group_cards);
+        super::sync_model(fm, cards);
+        if g.get_group_cards().row_count() != gm.row_count() || g.get_cards().row_count() != fm.row_count() || !fans_bound(&g) {
+            g.set_group_cards(ModelRc::from(gm.clone()));
+            g.set_cards(ModelRc::from(fm.clone()));
+        }
+    });
+    g.set_group_options(ModelRc::new(VecModel::from(group_options)));
     g.set_sensor_options(ModelRc::new(VecModel::from(sensor_options)));
     g.set_empty_text(
         if status.state == "running" {
@@ -276,8 +360,33 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
     g.set_speeds(ModelRc::new(VecModel::from(speed_rows)));
 }
 
+/// Whether the page shows our kept models (set once).
+fn fans_bound(g: &Fans) -> bool {
+    FAN_MODELS.with(|(gm, fm)| {
+        let a = g.get_group_cards();
+        let b = g.get_cards();
+        a.as_any().downcast_ref::<VecModel<FanCard>>().is_some_and(|m| std::ptr::eq(m, gm.as_ref()))
+            && b.as_any().downcast_ref::<VecModel<FanCard>>().is_some_and(|m| std::ptr::eq(m, fm.as_ref()))
+    })
+}
+
+fn save_groups(ui: &Rc<Ui>, groups: Vec<crate::settings::FanGroup>) {
+    if let Err(e) = ui.core.set_fan_groups(groups) {
+        ui.toast(e, true);
+    }
+    refresh_fans(ui);
+}
+
 fn save_fan(ui: &Rc<Ui>, id: &str, mode: FanMode) {
     ui.st.borrow_mut().fan_edits.remove(id);
+    if let Some(gid) = group_id(id) {
+        let mut groups = ui.core.settings().fan_groups;
+        if let Some(g) = groups.iter_mut().find(|g| g.id == gid) {
+            g.mode = mode;
+        }
+        save_groups(ui, groups);
+        return;
+    }
     if let Err(e) = ui.core.set_fan_mode(id, mode.clone()) {
         ui.toast(e, true);
     }
@@ -296,6 +405,11 @@ fn default_sensor(ui: &Ui) -> String {
 }
 
 fn control_value(ui: &Ui, id: &str) -> Option<f32> {
+    let id = match group_id(id) {
+        Some(gid) => ui.core.settings().fan_groups.iter().find(|g| g.id == gid)?.members.first()?.clone(),
+        None => id.to_string(),
+    };
+    let id = id.as_str();
     ui.st.borrow().sensors.hardware.iter().flat_map(|h| h.sensors.iter()).find(|s| s.id == id).and_then(|s| s.value)
 }
 
@@ -369,6 +483,55 @@ fn wire_fans(ui: &Rc<Ui>) {
             u.st.borrow_mut().fan_edits.insert(id.to_string(), FanMode::Curve { sensor, points });
             refresh_fans(&u);
         }
+    });
+    let u = ui.clone();
+    g.on_add_group(move || {
+        let mut groups = u.core.settings().fan_groups;
+        let n = (1..).find(|n| !groups.iter().any(|g| g.name == format!("Group {n}"))).unwrap_or(1);
+        let id = format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
+        groups.push(crate::settings::FanGroup { id, name: format!("Group {n}"), members: vec![], mode: FanMode::Auto });
+        save_groups(&u, groups);
+    });
+    let u = ui.clone();
+    g.on_remove_group(move |id| {
+        let mut groups = u.core.settings().fan_groups;
+        // Members keep running as the group did until set otherwise.
+        if let Some(gid) = group_id(&id) {
+            if let Some(g) = groups.iter().find(|g| g.id == gid) {
+                for m in &g.members {
+                    let _ = u.core.set_fan_mode(m, g.mode.clone());
+                }
+            }
+            groups.retain(|g| g.id != gid);
+        }
+        u.st.borrow_mut().sensors.fans = u.core.sensors().fans;
+        save_groups(&u, groups);
+    });
+    let u = ui.clone();
+    g.on_rename_group(move |id, name| {
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            refresh_fans(&u);
+            return;
+        }
+        let mut groups = u.core.settings().fan_groups;
+        if let Some(g) = group_id(&id).and_then(|gid| groups.iter_mut().find(|g| g.id == gid)) {
+            g.name = name;
+        }
+        save_groups(&u, groups);
+    });
+    let u = ui.clone();
+    g.on_set_group(move |fan, index| {
+        let mut groups = u.core.settings().fan_groups;
+        for g in groups.iter_mut() {
+            g.members.retain(|m| m != fan.as_str());
+        }
+        if index > 0 {
+            if let Some(g) = groups.get_mut(index as usize - 1) {
+                g.members.push(fan.to_string());
+            }
+        }
+        save_groups(&u, groups);
     });
     let u = ui.clone();
     g.on_curve_commit(move |id| {
@@ -902,9 +1065,54 @@ fn wire_overlay(ui: &Rc<Ui>) {
 
 // --------------------------------------------------------------- settings
 
+thread_local! {
+    /// Result of the last update check: newer release, status text, check running.
+    static UPDATE: std::cell::RefCell<(Option<crate::update::Release>, String, bool)> = Default::default();
+}
+
+/// Look for a newer release in the background. `manual` = the Check now button
+/// (always runs, and says when there is nothing new).
+pub fn check_for_updates(ui: &Rc<Ui>, manual: bool) {
+    if !manual && !ui.core.settings().check_updates {
+        return;
+    }
+    if UPDATE.with(|u| u.borrow().2) {
+        return;
+    }
+    UPDATE.with(|u| u.borrow_mut().2 = true);
+    refresh_settings(ui);
+    std::thread::spawn(move || {
+        let r = crate::update::latest();
+        let _ = slint::invoke_from_event_loop(move || {
+            super::with_ui(|ui| {
+                let current = env!("CARGO_PKG_VERSION");
+                let (release, text) = match r {
+                    Ok(rel) if crate::update::is_newer(&rel.version, current) => {
+                        let text = format!("Version {} is available (you have {current}).", rel.version);
+                        ui.toast(format!("Task Manager {} is available. Download it in Settings.", rel.version), false);
+                        (Some(rel), text)
+                    }
+                    Ok(_) => (None, if manual { format!("You have the latest version ({current}).") } else { String::new() }),
+                    Err(e) => (None, if manual { e } else { String::new() }),
+                };
+                UPDATE.with(|u| *u.borrow_mut() = (release, text, false));
+                refresh_settings(ui);
+            })
+        });
+    });
+}
+
 pub fn refresh_settings(ui: &Rc<Ui>) {
     let w = ui.window();
     let g = w.global::<SettingsCfg>();
+    let s = ui.core.settings();
+    g.set_check_updates(s.check_updates);
+    UPDATE.with(|u| {
+        let u = u.borrow();
+        g.set_update_available(u.0.is_some());
+        g.set_update_text(u.1.clone().into());
+        g.set_checking(u.2);
+    });
     g.set_always_on_top(ui.core.settings().always_on_top);
     g.set_run_in_background(ui.core.settings().run_in_background);
     g.set_admin_text(if crate::win::proc::is_elevated() { "Running as administrator" } else { "Not running as administrator" }.into());
@@ -912,6 +1120,34 @@ pub fn refresh_settings(ui: &Rc<Ui>) {
 }
 
 fn wire_settings(ui: &Rc<Ui>) {
+    let w = ui.window();
+    let g = w.global::<SettingsCfg>();
+    // Reading the task list takes a moment; once per start is enough.
+    g.set_run_at_startup(crate::win::autostart::enabled());
+    let u = ui.clone();
+    g.on_set_run_at_startup(move |on| {
+        let r = crate::win::autostart::set(on);
+        if let Err(e) = &r {
+            u.toast(e.clone(), true);
+        }
+        u.window().global::<SettingsCfg>().set_run_at_startup(crate::win::autostart::enabled());
+    });
+    let u = ui.clone();
+    g.on_set_check_updates(move |on| {
+        if let Err(e) = u.core.set_check_updates(on) {
+            u.toast(e, true);
+        }
+        refresh_settings(&u);
+    });
+    let u = ui.clone();
+    g.on_check_now(move || check_for_updates(&u, true));
+    let u = ui.clone();
+    g.on_open_update(move || {
+        let url = UPDATE.with(|x| x.borrow().0.as_ref().map(|r| r.url.clone())).unwrap_or_else(|| crate::update::RELEASES.into());
+        if let Err(e) = crate::win::proc::open_url(&url) {
+            u.toast(e, true);
+        }
+    });
     let u = ui.clone();
     ui.window().global::<SettingsCfg>().on_set_run_in_background(move |on| {
         if let Err(e) = u.core.set_run_in_background(on) {

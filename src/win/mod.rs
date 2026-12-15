@@ -2,6 +2,7 @@
 //! startup apps and sessions. Each module wraps one area and returns plain
 //! Rust data; nothing here knows about Tauri.
 
+pub mod autostart;
 pub mod disks;
 pub mod icons;
 pub mod proc;

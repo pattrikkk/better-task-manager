@@ -172,6 +172,11 @@ export struct FanCard {
     temp-x: float,
     temp-label: string,
     has-temp: bool,
+    // A group of fans (its id starts with "group:"); `duty` lists the members.
+    is-group: bool,
+    // For a fan: 0 = no group, else 1 + the group's index; its group's name.
+    group-index: int,
+    group-name: string,
 }
 
 export struct LimitRow {

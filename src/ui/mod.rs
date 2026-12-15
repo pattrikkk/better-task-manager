@@ -258,6 +258,7 @@ impl Ui {
         if self.core.settings().run_in_background {
             self.close_menu();
             let _ = self.window().hide();
+            self.update_hardware_need();
         } else {
             let _ = slint::quit_event_loop();
         }
@@ -269,6 +270,7 @@ impl Ui {
         let w = self.window();
         let was_hidden = !w.window().is_visible();
         let _ = w.show();
+        self.update_hardware_need();
         if w.window().is_minimized() {
             w.window().set_minimized(false);
         }
@@ -296,7 +298,15 @@ impl Ui {
             tables::load(self, page);
         }
         self.window().global::<Shell>().set_page(page.into());
+        self.update_hardware_need();
         self.refresh_page();
+    }
+
+    /// Fans and Performance show sensor readings; tell the core so it runs the helper.
+    pub fn update_hardware_need(&self) {
+        let page = self.st.borrow().page.clone();
+        let visible = self.window().window().is_visible();
+        self.core.set_ui_wants_hardware(visible && (page == "fans" || page == "performance"));
     }
 
     /// Re-render whatever page is showing from the latest data.
@@ -652,10 +662,13 @@ pub fn run(core: Arc<Core>) -> Result<(), slint::PlatformError> {
         // The overlay (the only always-on-top window at creation) stays transparent:
         // its background can be see-through, down to just the text.
         slint::BackendSelector::new().with_winit_window_attributes_hook(|a| {
+            use slint::winit_030::winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
             if a.window_level == slint::winit_030::winit::window::WindowLevel::AlwaysOnTop {
                 a
             } else {
-                a.with_transparent(false)
+                // The system frame (shadow, 1 px border, rounded corners) has to be
+                // there when the window is created; turning it on later has no effect.
+                a.with_transparent(false).with_undecorated_shadow(true).with_corner_preference(CornerPreference::Round)
             }
         })
     };
@@ -737,7 +750,13 @@ pub fn run(core: Arc<Core>) -> Result<(), slint::PlatformError> {
         });
     });
 
-    w.show()?;
+    // Started at sign-in: stay in the notification area until opened.
+    let background = std::env::args().any(|a| a == win::autostart::BACKGROUND_ARG);
+    if !background {
+        w.show()?;
+    }
+    ui.update_hardware_need();
+    tools::check_for_updates(&ui, false);
     if core.settings().always_on_top {
         set_always_on_top(&w, true);
     }

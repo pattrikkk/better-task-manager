@@ -7,9 +7,10 @@ A task manager for Windows 11, written in Rust with a native [Slint](https://sli
 - **Performance**: CPU (per core, live clock, temperature), memory, **each physical disk on its own** (active time, read/write, response time, volumes), each network adapter, and GPU (engines, VRAM, temperature, hot spot, fan).
 - **Startup apps**: enable or disable them. Windows Settings and Windows Task Manager see the same state.
 - **Users**, **Details** (every process, flat) and **Services** (start, stop, restart).
-- **Fans & temperatures**: all sensors, plus Auto, Fixed or Curve control for every fan the hardware allows.
+- **Fans & temperatures**: all sensors, plus Auto, Fixed or Curve control for every fan the hardware allows. Fans sit in a grid and can be put into groups; a group's Auto, Fixed or Curve setting drives all its fans. The sensor helper (a separate .NET process, about 25 MB) runs only while Fans or Performance is open, a fan is controlled, or the overlay shows a temperature.
 - **Network limits**: per-app download and upload limits.
 - **Runs in the background**: closing the window leaves Task Manager in the notification area (tray), so fan curves, network limits and the overlay keep working. Starting it again shows the window; exit from the tray icon's menu. Can be turned off in Settings.
+- **Run at startup** (Settings): starts in the notification area when you sign in, through a scheduled task, so there is no UAC prompt. **Check for updates** (Settings): looks for a newer release on GitHub at start, or when you press Check now.
 - **Game overlay**: FPS, 1% low, frame time and a live frame-time graph, CPU and GPU usage, temperature and clock, VRAM, RAM, network and a clock, drawn over games as a list or a bar. Drag the items into any order; pick colors (background, values, labels, FPS and graph, temperatures) from presets, a color picker or #rrggbb; set size, opacity and line spacing; turn the background down to nothing and keep only the text, with an optional outline. Toggle it with **Ctrl+Shift+O** (configurable).
 - **Looks like your Windows**: follows the light or dark app mode and the accent color from Settings > Personalization, and switches live when you change them. No title bar: just the minimize, maximize and close buttons. Motion is short and subtle, and respects "Animation effects" being off.
 

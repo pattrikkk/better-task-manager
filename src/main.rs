@@ -9,6 +9,7 @@ mod hw;
 mod netlimit;
 mod settings;
 mod ui;
+mod update;
 mod win;
 
 slint::include_modules!();

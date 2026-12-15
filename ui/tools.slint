@@ -11,6 +11,9 @@ import { Icon, IconButton, ProcIcon, Button, TextField, LinkButton, CheckBox, To
 export global Fans {
     in property <[BannerData]> banners;
     in property <[FanCard]> cards;
+    in property <[FanCard]> group-cards;
+    // "No group", then each group's name.
+    in property <[string]> group-options;
     in property <[string]> sensor-options;
     in property <string> empty-text;
     in property <[Sensor]> temps;
@@ -23,6 +26,11 @@ export global Fans {
     callback preset(string, string);
     callback point-moved(string, int, float, float);
     callback curve-commit(string);
+    callback add-group();
+    callback remove-group(string);
+    callback rename-group(string, string);
+    // Fan id, index in group-options.
+    callback set-group(string, int);
 }
 
 component Note inherits HorizontalLayout {
@@ -125,33 +133,58 @@ component CurveEditor inherits Rectangle {
 
 component FanCardView inherits Rectangle {
     in property <FanCard> card;
-    background: Theme.surface-2;
+    property <bool> controlled: !card.is-group && card.group-index > 0;
+    background: card.is-group ? Theme.accent.with-alpha(0.06) : Theme.surface-2;
     border-radius: Theme.radius;
     border-width: 1px;
-    border-color: Theme.separator;
+    border-color: card.is-group ? Theme.accent.with-alpha(0.35) : Theme.separator;
     height: col.preferred-height;
     col := VerticalLayout {
         padding: Theme.space-md;
         spacing: 12px;
         HorizontalLayout {
-            spacing: 12px;
+            spacing: 10px;
             VerticalLayout {
                 spacing: 2px;
                 horizontal-stretch: 1;
-                Text { text: card.name; color: Theme.text; font-size: Theme.size-body; font-weight: 600; overflow: elide; }
+                if !card.is-group: Text { text: card.name; color: Theme.text; font-size: Theme.size-body; font-weight: 600; overflow: elide; }
+                if card.is-group: TextField {
+                    text: card.name;
+                    height: 28px;
+                    accepted(t) => { Fans.rename-group(card.id, t); }
+                }
                 Text {
-                    text: card.duty + (card.rpm != "" ? " · " + card.rpm : "") + (card.applying ? " · applying…" : "");
+                    text: card.is-group ? card.duty
+                        : card.duty + (card.rpm != "" ? " · " + card.rpm : "") + (card.applying ? " · applying…" : "");
                     color: Theme.text-2;
                     font-size: Theme.size-caption;
+                    wrap: word-wrap;
                 }
             }
-            Segmented {
+            if !card.is-group && Fans.group-options.length > 1: Dropdown {
+                width: 130px;
+                y: 0;
+                options: Fans.group-options;
+                current: card.group-index;
+                selected(i) => { Fans.set-group(card.id, i); }
+            }
+            if !root.controlled: Segmented {
                 options: ["Auto", "Fixed", "Curve"];
                 current: card.mode;
                 selected(i) => { Fans.set-mode(card.id, i); }
             }
+            if card.is-group: IconButton {
+                icon: @image-url("icons/trash.svg");
+                tooltip: "Delete group";
+                clicked => { Fans.remove-group(card.id); }
+            }
         }
-        if card.mode == 1: HorizontalLayout {
+        if root.controlled: Text {
+            text: "Controlled by " + card.group-name + " (" + (card.mode == 0 ? "Auto" : card.mode == 1 ? "Fixed " + round(card.fixed) + "%" : "Curve") + ")";
+            color: Theme.text-2;
+            font-size: Theme.size-caption;
+        }
+        if !root.controlled && card.mode == 1: HorizontalLayout {
             spacing: 12px;
             Text { text: "Speed"; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
             fan-sl := Slider {
@@ -165,7 +198,7 @@ component FanCardView inherits Rectangle {
             }
             Text { text: round(fan-sl.current) + "%"; color: Theme.text; font-size: Theme.size-body; width: 40px; horizontal-alignment: right; vertical-alignment: center; }
         }
-        if card.mode == 2: HorizontalLayout {
+        if !root.controlled && card.mode == 2: HorizontalLayout {
             spacing: 8px;
             Text { text: "Follow"; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
             Dropdown {
@@ -174,6 +207,10 @@ component FanCardView inherits Rectangle {
                 current: max(0, card.sensor-index);
                 selected(i) => { Fans.set-sensor(card.id, i); }
             }
+        }
+        if !root.controlled && card.mode == 2: HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
             for p in ["Silent", "Balanced", "Performance"]: Button {
                 text: p;
                 variant: "subtle";
@@ -181,7 +218,22 @@ component FanCardView inherits Rectangle {
                 clicked => { Fans.preset(card.id, p); }
             }
         }
-        if card.mode == 2: CurveEditor { card: card; }
+        if !root.controlled && card.mode == 2: CurveEditor { card: card; }
+    }
+}
+
+// Cards in rows of `cols`; each column keeps its card's own height.
+component FanGrid inherits VerticalLayout {
+    in property <[FanCard]> cards;
+    in property <int> cols: 2;
+    spacing: Theme.space-md;
+    for row[r] in ceil(root.cards.length / root.cols): HorizontalLayout {
+        spacing: Theme.space-md;
+        for c in root.cols: VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            if r * root.cols + c < root.cards.length: FanCardView { card: root.cards[r * root.cols + c]; }
+        }
     }
 }
 
@@ -211,6 +263,7 @@ component SensorTable inherits VerticalLayout {
 }
 
 export component FansPage inherits VerticalLayout {
+    property <int> cols: root.width >= 1500px ? 3 : root.width >= 900px ? 2 : 1;
     PageHeader { title: "Fans & temperatures"; }
     ScrollView {
         vertical-stretch: 1;
@@ -239,10 +292,16 @@ export component FansPage inherits VerticalLayout {
                 fan-col := VerticalLayout {
                     padding: Theme.space-lg;
                     spacing: Theme.space-md;
-                    Text { text: "Fan control"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; }
+                    HorizontalLayout {
+                        Text { text: "Fan control"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                        if Fans.cards.length > 0: Button { text: "New group"; clicked => { Fans.add-group(); } }
+                    }
                     if Fans.cards.length == 0: Text { text: Fans.empty-text; color: Theme.text-2; font-size: Theme.size-body; wrap: word-wrap; }
-                    for c in Fans.cards: FanCardView { card: c; }
-                    Note { text: "Fans return to Auto (BIOS control) whenever Task Manager closes. A curve whose temperature sensor disappears runs its fan at 100%."; }
+                    if Fans.group-cards.length > 0: SectionTitle { text: "Groups"; }
+                    if Fans.group-cards.length > 0: FanGrid { cards: Fans.group-cards; cols: root.cols; }
+                    if Fans.group-cards.length > 0 && Fans.cards.length > 0: SectionTitle { text: "Fans"; }
+                    FanGrid { cards: Fans.cards; cols: root.cols; }
+                    Note { text: "A fan in a group follows the group's Auto, Fixed or Curve setting. Fans return to Auto (BIOS control) whenever Task Manager closes. A curve whose temperature sensor disappears runs its fan at 100%."; }
                 }
             }
             HorizontalLayout {
@@ -799,8 +858,18 @@ export global SettingsCfg {
     in property <bool> run-in-background;
     in property <string> admin-text;
     in property <string> version;
+    in property <bool> run-at-startup;
+    in property <bool> check-updates;
+    // What the last update check found; a download link when there is a newer version.
+    in property <string> update-text;
+    in property <bool> update-available;
+    in property <bool> checking;
     callback set-always-on-top(bool);
     callback set-run-in-background(bool);
+    callback set-run-at-startup(bool);
+    callback set-check-updates(bool);
+    callback check-now();
+    callback open-update();
 }
 
 export component SettingsPage inherits VerticalLayout {
@@ -853,6 +922,55 @@ export component SettingsPage inherits VerticalLayout {
                     Switch {
                         checked: SettingsCfg.run-in-background;
                         toggled(v) => { SettingsCfg.set-run-in-background(v); }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.separator; }
+                HorizontalLayout {
+                    spacing: Theme.space-md;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text { text: "Run at startup"; color: Theme.text; font-size: Theme.size-body; }
+                        Text {
+                            text: "Starts in the notification area when you sign in to Windows, without a UAC prompt.";
+                            color: Theme.text-2;
+                            font-size: Theme.size-caption;
+                            wrap: word-wrap;
+                        }
+                    }
+                    Switch {
+                        checked: SettingsCfg.run-at-startup;
+                        toggled(v) => { SettingsCfg.set-run-at-startup(v); }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.separator; }
+                HorizontalLayout {
+                    spacing: Theme.space-md;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text { text: "Check for updates"; color: Theme.text; font-size: Theme.size-body; }
+                        Text {
+                            text: SettingsCfg.update-text != "" ? SettingsCfg.update-text : "Looks for a newer version on GitHub when Task Manager starts.";
+                            color: SettingsCfg.update-available ? Theme.accent : Theme.text-2;
+                            font-size: Theme.size-caption;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if SettingsCfg.update-available: Button {
+                        text: "Download";
+                        variant: "primary";
+                        clicked => { SettingsCfg.open-update(); }
+                    }
+                    Button {
+                        text: SettingsCfg.checking ? "Checking…" : "Check now";
+                        enabled: !SettingsCfg.checking;
+                        clicked => { SettingsCfg.check-now(); }
+                    }
+                    Switch {
+                        y: (parent.height - self.height) / 2;
+                        checked: SettingsCfg.check-updates;
+                        toggled(v) => { SettingsCfg.set-check-updates(v); }
                     }
                 }
                 Rectangle { height: 1px; background: Theme.separator; }
