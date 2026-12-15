@@ -11,7 +11,7 @@ use crate::core::{OverlayPayload, SensorsPayload};
 use crate::hw::{FanMode, Hardware, Sensor as HwSensor};
 use crate::settings::OverlaySettings;
 use crate::{
-    BannerData, CurvePoint, FanCard, Fans, LimitRow, Limits, OverlayCfg, OverlayLine, OverlayWindow, Sensor, SettingsCfg, Shell,
+    BannerData, ColorChoice, CurvePoint, FanCard, Fans, LimitRow, Limits, OverlayCfg, OverlayLine, OverlayWindow, Sensor, SettingsCfg, Shell,
     Toggle,
 };
 
@@ -40,6 +40,46 @@ pub const METRICS: [(&str, &str); 13] = [
     ("time", "Clock"),
 ];
 const LAYOUTS: [&str; 2] = ["list", "bar"];
+const SPACINGS: [&str; 3] = ["compact", "normal", "roomy"];
+
+/// (id, label, preset swatches) of the overlay's color settings.
+const COLORS: [(&str, &str, &[&str]); 5] = [
+    ("background", "Background", &["#0a0a0c", "#1c1c1e", "#0d1b2a", "#1b1030", "#2a0d0d", "#000000", "#ffffff"]),
+    ("value", "Values", &["#f5f5f7", "#ffffff", "#3fb950", "#58a6ff", "#fbb315", "#ff7b72", "#000000"]),
+    ("label", "Labels", &["#a1a1a6", "#6e6e73", "#ffffff", "#58a6ff", "#3fb950", "#000000"]),
+    ("accent", "FPS and graph", &["#3fb950", "#58a6ff", "#bc8cff", "#fbb315", "#ff7b72", "#ffffff"]),
+    ("warn", "Temperatures", &["#fbb315", "#f0883e", "#ff7b72", "#3fb950", "#ffffff"]),
+];
+
+fn color_slot<'a>(o: &'a mut OverlaySettings, id: &str) -> Option<&'a mut String> {
+    Some(match id {
+        "background" => &mut o.background,
+        "value" => &mut o.value_color,
+        "label" => &mut o.label_color,
+        "accent" => &mut o.accent_color,
+        "warn" => &mut o.warn_color,
+        _ => return None,
+    })
+}
+
+/// "#rrggbb" or "rrggbb" (also "#rgb") to a color.
+pub fn parse_hex(s: &str) -> Option<slint::Color> {
+    let h = s.trim().trim_start_matches('#');
+    let h = if h.len() == 3 { h.chars().flat_map(|c| [c, c]).collect::<String>() } else { h.to_string() };
+    if h.len() != 6 || !h.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let v = u32::from_str_radix(&h, 16).ok()?;
+    Some(slint::Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8))
+}
+
+fn to_hex(c: slint::Color) -> String {
+    format!("#{:02x}{:02x}{:02x}", c.red(), c.green(), c.blue())
+}
+
+fn color_or(hex: &str, fallback: &str) -> slint::Color {
+    parse_hex(hex).or_else(|| parse_hex(fallback)).unwrap_or_default()
+}
 
 const POSITIONS: [&str; 4] = ["topLeft", "topRight", "bottomLeft", "bottomRight"];
 
@@ -473,15 +513,46 @@ pub fn refresh_overlay_page(ui: &Rc<Ui>) {
     let o = ui.core.settings().overlay;
     let w = ui.window();
     let g = w.global::<OverlayCfg>();
-    let metrics: Vec<Toggle> =
-        METRICS.iter().map(|(id, label)| Toggle { id: (*id).into(), label: (*label).into(), on: o.metrics.iter().any(|m| m == id) }).collect();
+    // Shown items in the overlay's order, then the rest in the default order.
+    let label = |id: &str| METRICS.iter().find(|(m, _)| *m == id).map(|(_, l)| *l).unwrap_or(id).to_string();
+    let mut metrics: Vec<Toggle> = o
+        .metrics
+        .iter()
+        .filter(|m| METRICS.iter().any(|(id, _)| id == m))
+        .map(|m| Toggle { id: m.as_str().into(), label: label(m).into(), on: true })
+        .collect();
+    metrics.extend(
+        METRICS
+            .iter()
+            .filter(|(id, _)| !o.metrics.iter().any(|m| m == id))
+            .map(|(id, l)| Toggle { id: (*id).into(), label: (*l).into(), on: false }),
+    );
     g.set_metrics(ModelRc::new(VecModel::from(metrics)));
     g.set_position(POSITIONS.iter().position(|p| *p == o.position).unwrap_or(1) as i32);
     g.set_layout(LAYOUTS.iter().position(|l| *l == o.layout).unwrap_or(0) as i32);
+    g.set_spacing(SPACINGS.iter().position(|l| *l == o.spacing).unwrap_or(1) as i32);
     g.set_scale(o.scale);
     g.set_opacity(o.opacity);
+    g.set_width(o.width);
+    g.set_radius(o.corner_radius);
+    g.set_show_app(o.show_app);
     g.set_hotkey(o.hotkey.clone().into());
     g.set_visible(o.visible);
+    let mut copy = o.clone();
+    let colors: Vec<ColorChoice> = COLORS
+        .iter()
+        .map(|(id, label, swatches)| {
+            let hex = color_slot(&mut copy, id).cloned().unwrap_or_default();
+            ColorChoice {
+                id: (*id).into(),
+                label: (*label).into(),
+                current: color_or(&hex, swatches[0]),
+                hex: hex.into(),
+                swatches: ModelRc::new(VecModel::from(swatches.iter().map(|h| color_or(h, h)).collect::<Vec<_>>())),
+            }
+        })
+        .collect();
+    g.set_colors(ModelRc::new(VecModel::from(colors)));
 }
 
 fn save_overlay(ui: &Rc<Ui>, o: OverlaySettings) {
@@ -525,8 +596,22 @@ pub fn apply_overlay(ui: &Rc<Ui>, o: &OverlaySettings) {
             }
         }
         let ow = slot.as_ref().unwrap();
-        ow.set_ui_scale(o.scale.clamp(0.75, 2.0));
+        ow.set_ui_scale(o.scale.clamp(0.5, 2.5));
         ow.set_horizontal(o.layout == "bar");
+        let d = OverlaySettings::default();
+        let bg = color_or(&o.background, &d.background);
+        ow.set_bg(bg);
+
+        ow.set_value_color(color_or(&o.value_color, &d.value_color));
+        ow.set_label_color(color_or(&o.label_color, &d.label_color));
+        ow.set_accent(color_or(&o.accent_color, &d.accent_color));
+        ow.set_warn(color_or(&o.warn_color, &d.warn_color));
+        ow.set_list_width(o.width.clamp(120.0, 480.0));
+        ow.set_line_h(match o.spacing.as_str() {
+            "compact" => 18.0,
+            "roomy" => 28.0,
+            _ => 22.0,
+        });
         ow.set_show_graph(o.metrics.iter().any(|m| m == "frameGraph"));
         if !ow.window().is_visible() {
             let _ = ow.show();
@@ -566,6 +651,8 @@ fn place_overlay(ui: &Ui, ow: &OverlayWindow, o: &OverlaySettings) {
     if ow.window().position() != pos {
         ow.window().set_position(pos);
     }
+    let r = (o.corner_radius.clamp(0.0, 32.0) as f64 * o.scale.clamp(0.5, 2.5) as f64 * m.scale_factor()).round() as i32;
+    super::round_corners(ow.window(), w, h, r);
 }
 
 /// Frame-time graph: path in a 100×100 box, the scale's top in ms.
@@ -590,7 +677,8 @@ pub fn on_overlay_data(ui: &Rc<Ui>, d: &OverlayPayload) {
     let Some(ow) = ui.overlay.borrow().as_ref().map(|o| o.as_weak()) else { return };
     let Some(ow) = ow.upgrade() else { return };
     let o = ui.core.settings().overlay;
-    let lines = overlay_lines(&o.metrics, d);
+    super::ensure_overlay_style(ow.window(), o.opacity);
+    let lines = overlay_lines(&o.metrics, d, o.show_app);
     // Redraw only what changed: this runs 4× a second.
     let cur = ow.get_lines();
     let same = cur.row_count() == lines.len() && lines.iter().enumerate().all(|(i, l)| cur.row_data(i).as_ref() == Some(l));
@@ -606,7 +694,7 @@ pub fn on_overlay_data(ui: &Rc<Ui>, d: &OverlayPayload) {
     place_overlay(ui, &ow, &o);
 }
 
-fn overlay_lines(metrics: &[String], d: &OverlayPayload) -> Vec<OverlayLine> {
+fn overlay_lines(metrics: &[String], d: &OverlayPayload, show_app: bool) -> Vec<OverlayLine> {
     let has = |m: &str| metrics.iter().any(|x| x == m);
     let temp = |v: Option<f32>| v.map(format::temp).unwrap_or_else(|| "—".into());
     let dash = || "—".to_string();
@@ -617,7 +705,13 @@ fn overlay_lines(metrics: &[String], d: &OverlayPayload) -> Vec<OverlayLine> {
             "fps" => line(
                 "FPS",
                 d.fps.map(|f| format!("{}", f.round())).unwrap_or_else(dash),
-                if d.fps.is_none() && d.fps_error.is_some() { "needs admin".into() } else { d.fps_app.clone().unwrap_or_default() },
+                if d.fps.is_none() && d.fps_error.is_some() {
+                    "needs admin".into()
+                } else if show_app {
+                    d.fps_app.clone().unwrap_or_default()
+                } else {
+                    String::new()
+                },
                 1,
             ),
             "fpsLow" => line("1% LOW", d.fps_low.map(|f| format!("{}", f.round())).unwrap_or_else(dash), String::new(), 0),
@@ -663,8 +757,8 @@ fn wire_overlay(ui: &Rc<Ui>) {
         if o.metrics.iter().any(|m| m == id.as_str()) {
             o.metrics.retain(|m| m != id.as_str());
         } else {
-            // Keep the fixed order of METRICS.
-            o.metrics = METRICS.iter().map(|(m, _)| m.to_string()).filter(|m| *m == id.as_str() || o.metrics.contains(m)).collect();
+            // A newly shown item goes to the end; the arrows move it.
+            o.metrics.push(id.to_string());
         }
         save_overlay(&u, o);
     });
@@ -672,6 +766,68 @@ fn wire_overlay(ui: &Rc<Ui>) {
     g.on_set_position(move |i| {
         let mut o = u.core.settings().overlay;
         o.position = POSITIONS[(i.max(0) as usize).min(3)].into();
+        save_overlay(&u, o);
+    });
+    let u = ui.clone();
+    g.on_move_metric(move |id, delta| {
+        let mut o = u.core.settings().overlay;
+        let Some(i) = o.metrics.iter().position(|m| m == id.as_str()) else { return };
+        let j = i as i64 + delta as i64;
+        if j < 0 || j >= o.metrics.len() as i64 {
+            return;
+        }
+        o.metrics.swap(i, j as usize);
+        save_overlay(&u, o);
+    });
+    let u = ui.clone();
+    g.on_set_width(move |v| {
+        let mut o = u.core.settings().overlay;
+        o.width = v;
+        save_overlay(&u, o);
+    });
+    let u = ui.clone();
+    g.on_set_spacing(move |i| {
+        let mut o = u.core.settings().overlay;
+        o.spacing = SPACINGS[(i.max(0) as usize).min(SPACINGS.len() - 1)].into();
+        save_overlay(&u, o);
+    });
+    let u = ui.clone();
+    g.on_set_radius(move |v| {
+        let mut o = u.core.settings().overlay;
+        o.corner_radius = v;
+        save_overlay(&u, o);
+    });
+    let u = ui.clone();
+    g.on_set_show_app(move |v| {
+        let mut o = u.core.settings().overlay;
+        o.show_app = v;
+        save_overlay(&u, o);
+    });
+    let u = ui.clone();
+    g.on_set_color(move |id, text| {
+        let Some(c) = parse_hex(&text) else {
+            u.toast(format!("\"{text}\" is not a color. Use #rrggbb, for example #1c1c1e."), true);
+            refresh_overlay_page(&u);
+            return;
+        };
+        let mut o = u.core.settings().overlay;
+        if let Some(slot) = color_slot(&mut o, &id) {
+            *slot = to_hex(c);
+        }
+        save_overlay(&u, o);
+    });
+    let u = ui.clone();
+    g.on_pick_color(move |id, c| {
+        let mut o = u.core.settings().overlay;
+        if let Some(slot) = color_slot(&mut o, &id) {
+            *slot = to_hex(c);
+        }
+        save_overlay(&u, o);
+    });
+    let u = ui.clone();
+    g.on_reset_look(move || {
+        let mut o = u.core.settings().overlay;
+        o.reset_look();
         save_overlay(&u, o);
     });
     let u = ui.clone();

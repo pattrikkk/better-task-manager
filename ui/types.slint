@@ -195,3 +195,12 @@ export struct OverlayLine {
     // 0 normal, 1 fps (green), 2 temperature (orange), 3 temperature in extra
     tone: int,
 }
+
+// One color setting of the overlay: preset swatches plus a hex value.
+export struct ColorChoice {
+    id: string,
+    label: string,
+    hex: string,
+    current: color,
+    swatches: [color],
+}

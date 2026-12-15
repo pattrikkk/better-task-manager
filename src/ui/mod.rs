@@ -441,18 +441,30 @@ fn set_dark_title(w: &AppWindow, dark: bool) {
 
 /// The overlay: click-through, never focused, no taskbar button, rounded,
 /// and see-through by `opacity`.
+/// Apply the overlay style once its native window exists. Slint creates it lazily,
+/// so at startup `overlay_style` can run before there is a window to style.
+pub fn ensure_overlay_style(w: &slint::Window, opacity: f32) {
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, GWL_EXSTYLE, WS_EX_LAYERED};
+    let Some(hwnd) = hwnd_of(w) else { return };
+    let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    if ex & WS_EX_LAYERED.0 as isize == 0 {
+        overlay_style(w, opacity);
+    }
+}
+
 pub fn overlay_style(w: &slint::Window, opacity: f32) {
     use slint::winit_030::winit::platform::windows::WindowExtWindows;
     use slint::winit_030::WinitWindowAccessor;
     use windows::Win32::Foundation::COLORREF;
     use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, GWL_EXSTYLE, LWA_ALPHA, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+        GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, GWL_EXSTYLE, LWA_ALPHA, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
     };
     w.with_winit_window(|ww| ww.set_skip_taskbar(true));
     let Some(hwnd) = hwnd_of(w) else { return };
     unsafe {
+        make_popup(hwnd);
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
         let add = (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE).0 as isize;
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | add);
@@ -460,6 +472,79 @@ pub fn overlay_style(w: &slint::Window, opacity: f32) {
         let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
         let round = DWMWCP_ROUND;
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const _ as _, std::mem::size_of_val(&round) as u32);
+    }
+}
+
+/// Clip a window to a rounded rectangle (radius in physical px; 0 = square).
+/// Used for the overlay: it is a layered window, which DWM does not round.
+pub fn round_corners(w: &slint::Window, width: i32, height: i32, radius: i32) {
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn, HRGN};
+    thread_local! {
+        static LAST: std::cell::Cell<(isize, i32, i32, i32)> = const { std::cell::Cell::new((0, 0, 0, -1)) };
+    }
+    let Some(hwnd) = hwnd_of(w) else { return };
+    let key = (hwnd.0 as isize, width, height, radius);
+    let last = LAST.with(|l| l.get());
+    if last == key {
+        return;
+    }
+    LAST.with(|l| l.set(key));
+    unsafe {
+        if radius <= 0 {
+            SetWindowRgn(hwnd, Some(HRGN::default()), true);
+        } else {
+            // The window owns the region from here on.
+            let rgn = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2);
+            SetWindowRgn(hwnd, Some(rgn), true);
+        }
+    }
+}
+
+/// Styles that give a window a caption. winit always sets WS_CAPTION and hides
+/// it while computing the frame, but a window with a region (the overlay's
+/// rounded corners) gets that caption painted the old way, over its content.
+const CAPTION_STYLES: u32 = 0x00C0_0000 | 0x0004_0000 | 0x0008_0000 | 0x0002_0000 | 0x0001_0000; // CAPTION THICKFRAME SYSMENU MIN MAX
+const WS_POPUP_BITS: u32 = 0x8000_0000;
+
+/// Turn the overlay into a plain popup and keep it one (winit rewrites the style
+/// whenever it changes a window setting).
+unsafe fn make_popup(hwnd: windows::Win32::Foundation::HWND) {
+    use windows::Win32::UI::Shell::SetWindowSubclass;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_STYLE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SWP_NOZORDER,
+    };
+    let _ = SetWindowSubclass(hwnd, Some(popup_proc), 1, 0);
+    let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+    let popup = (style & !CAPTION_STYLES) | WS_POPUP_BITS;
+    if popup != style {
+        SetWindowLongPtrW(hwnd, GWL_STYLE, popup as i32 as isize);
+        let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+
+}
+
+unsafe extern "system" fn popup_proc(
+    hwnd: windows::Win32::Foundation::HWND,
+    msg: u32,
+    wp: windows::Win32::Foundation::WPARAM,
+    lp: windows::Win32::Foundation::LPARAM,
+    _id: usize,
+    _data: usize,
+) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::Foundation::LRESULT;
+    use windows::Win32::UI::Shell::DefSubclassProc;
+    use windows::Win32::UI::WindowsAndMessaging::{GWL_STYLE, STYLESTRUCT, WM_NCACTIVATE, WM_NCPAINT, WM_STYLECHANGING};
+    match msg {
+        WM_STYLECHANGING if wp.0 as i32 == GWL_STYLE.0 => {
+            let ss = &mut *(lp.0 as *mut STYLESTRUCT);
+            ss.styleNew = (ss.styleNew & !CAPTION_STYLES) | WS_POPUP_BITS;
+            DefSubclassProc(hwnd, msg, wp, lp)
+        }
+        // The whole window is client area; there is no frame to paint.
+        WM_NCPAINT => LRESULT(0),
+        WM_NCACTIVATE => LRESULT(1),
+        _ => DefSubclassProc(hwnd, msg, wp, lp),
     }
 }
 
@@ -566,11 +651,20 @@ pub fn run(core: Arc<Core>) -> Result<(), slint::PlatformError> {
     // Skia drawing on the CPU: hinted, sharp text, and about the same memory as
     // Slint's own software renderer (the GPU renderers cost 150+ MB of driver memory).
     // SLINT_BACKEND still overrides it.
+    // Opaque windows: Slint asks for transparent (DWM blur-behind) ones, and
+    // Windows 11 does not round the corners of those.
+    let opaque = || {
+        // (The main window's shadow and corners are set once it exists: see set_dark_title.
+        // The overlay must not get them, or DWM draws a caption on it.)
+        slint::BackendSelector::new().with_winit_window_attributes_hook(|a| a.with_transparent(false))
+    };
     if std::env::var_os("SLINT_BACKEND").is_none() {
-        let picked = slint::BackendSelector::new().backend_name("winit".into()).renderer_name("skia-software".into()).select();
+        let picked = opaque().backend_name("winit".into()).renderer_name("skia-software".into()).select();
         if picked.is_err() {
-            let _ = slint::BackendSelector::new().backend_name("winit".into()).renderer_name("software".into()).select();
+            let _ = opaque().backend_name("winit".into()).renderer_name("software".into()).select();
         }
+    } else {
+        let _ = opaque().select();
     }
     let w = AppWindow::new()?;
     let ui = Rc::new(Ui {

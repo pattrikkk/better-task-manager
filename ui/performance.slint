@@ -195,12 +195,12 @@ component Stat inherits VerticalLayout {
 
 component BarView inherits VerticalLayout {
     in property <BarItem> item;
-    spacing: 6px;
+    spacing: 5px;
     HorizontalLayout {
         spacing: 8px;
         Text { text: item.label; color: Theme.text; font-size: Theme.size-body; overflow: elide; }
         Text { text: item.sub; color: Theme.text-2; font-size: Theme.size-body; overflow: elide; horizontal-stretch: 1; }
-        Text { text: item.right; color: Theme.text-2; font-size: Theme.size-caption; vertical-alignment: center; }
+        Text { text: item.right; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
     }
     Rectangle {
         height: 6px;
@@ -256,7 +256,9 @@ export component PerformancePage inherits VerticalLayout {
             ScrollView {
                 VerticalLayout {
                     padding: Theme.space-lg;
-                    spacing: Theme.space-lg;
+                    spacing: Theme.space-md;
+                    // Extra height stays at the bottom instead of spreading the rows apart.
+                    alignment: start;
                     HorizontalLayout {
                         spacing: 12px;
                         Text { text: Perf.title; color: Theme.text; font-size: Theme.size-title; font-weight: 600; }
@@ -313,7 +315,7 @@ export component PerformancePage inherits VerticalLayout {
                         }
                     }
                     if Perf.bars.length > 0: VerticalLayout {
-                        spacing: 12px;
+                        spacing: 10px;
                         if Perf.bars-title != "": SectionTitle { text: Perf.bars-title; }
                         for b in Perf.bars: BarView { item: b; }
                     }

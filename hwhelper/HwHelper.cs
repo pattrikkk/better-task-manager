@@ -1,4 +1,4 @@
-﻿// Hardware helper for Task Manager: reads sensors and drives fan controls
+// Hardware helper for Task Manager: reads sensors and drives fan controls
 // through LibreHardwareMonitorLib. Talks line-based over stdin/stdout:
 //   poll                   -> one JSON line with every sensor and control
 //   set <controlId> <pct>  -> set a control to a fixed software value

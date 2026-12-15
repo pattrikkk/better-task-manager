@@ -1,4 +1,4 @@
-﻿# Task Manager
+# Task Manager
 
 A task manager for Windows 11, written in Rust with a native [Slint](https://slint.dev) interface. No web view: the whole app uses about 20 MB of memory.
 
@@ -10,7 +10,7 @@ A task manager for Windows 11, written in Rust with a native [Slint](https://sli
 - **Fans & temperatures**: all sensors, plus Auto, Fixed or Curve control for every fan the hardware allows.
 - **Network limits**: per-app download and upload limits.
 - **Runs in the background**: closing the window leaves Task Manager in the notification area (tray), so fan curves, network limits and the overlay keep working. Starting it again shows the window; exit from the tray icon's menu. Can be turned off in Settings.
-- **Game overlay**: FPS, 1% low, frame time and a live frame-time graph, CPU and GPU usage, temperature and clock, VRAM, RAM, network and a clock, drawn over games as a list or a bar. Toggle it with **Ctrl+Shift+O** (configurable).
+- **Game overlay**: FPS, 1% low, frame time and a live frame-time graph, CPU and GPU usage, temperature and clock, VRAM, RAM, network and a clock, drawn over games as a list or a bar. You choose the order of the items, their colors (background, values, labels, FPS and graph, temperatures), size, width, line spacing, corner radius and opacity. Toggle it with **Ctrl+Shift+O** (configurable).
 - **Looks like your Windows**: follows the light or dark app mode and the accent color from Settings > Personalization, and switches live when you change them. No title bar: just the minimize, maximize and close buttons. Motion is short and subtle, and respects "Animation effects" being off.
 
 ## Architecture
@@ -45,7 +45,7 @@ Set `SLINT_BACKEND=winit-software` to use Slint's own renderer instead.
 
 ### Safety
 - Every action that changes a process (end, priority, efficiency, suspend) is re-checked in Rust against the PID **and** its start time, so a reused PID is never touched.
-- Kernel processes, critical Windows processes (csrss, lsass, winlogon, svchost, dwm, â€¦) and Task Manager itself are refused.
+- Kernel processes, critical Windows processes (csrss, lsass, winlogon, svchost, dwm, …) and Task Manager itself are refused.
 - Realtime priority, suspending, stopping services and ending processes ask for confirmation first.
 - Fans go back to BIOS control when Task Manager exits, even if it is killed: the helper restores them when its input closes. A curve whose temperature sensor disappears runs its fan at 100%.
 - Network limits live only in memory. With no limits set, the packet driver is closed and traffic is untouched.

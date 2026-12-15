@@ -15,7 +15,8 @@ slint::include_modules!();
 
 fn main() {
     // Already running (maybe hidden in the tray)? Show that one instead.
-    if !ui::tray::claim_single_instance() {
+    // TM_SECOND_INSTANCE=1 runs a test copy next to the installed one.
+    if std::env::var_os("TM_SECOND_INSTANCE").is_none() && !ui::tray::claim_single_instance() {
         return;
     }
     diag::init(core::log_dir());

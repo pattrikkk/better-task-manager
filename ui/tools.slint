@@ -1,10 +1,10 @@
-﻿// Fans, Network limits, Game overlay and Settings pages, plus the overlay
+// Fans, Network limits, Game overlay and Settings pages, plus the overlay
 // window itself.
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { FanCard, Sensor, BannerData, LimitRow, Toggle, OverlayLine } from "types.slint";
-import { Icon, ProcIcon, Button, LinkButton, CheckBox, Toggle as Switch, Slider, Dropdown, Segmented, Card, Banner, PageHeader, SectionTitle } from "widgets.slint";
+import { FanCard, Sensor, BannerData, LimitRow, Toggle, OverlayLine, ColorChoice } from "types.slint";
+import { Icon, IconButton, ProcIcon, Button, TextField, LinkButton, CheckBox, Toggle as Switch, Slider, Dropdown, Segmented, Card, Banner, PageHeader, SectionTitle } from "widgets.slint";
 
 // ------------------------------------------------------------------ fans
 
@@ -64,7 +64,7 @@ component CurveEditor inherits Rectangle {
         y: root.height - 16px;
         width: 24px;
         horizontal-alignment: center;
-        text: (20 + i * 20) + "Â°";
+        text: (20 + i * 20) + "°";
         color: Theme.text-3;
         font-size: 10px;
     }
@@ -140,7 +140,7 @@ component FanCardView inherits Rectangle {
                 horizontal-stretch: 1;
                 Text { text: card.name; color: Theme.text; font-size: Theme.size-body; font-weight: 600; overflow: elide; }
                 Text {
-                    text: card.duty + (card.rpm != "" ? " Â· " + card.rpm : "") + (card.applying ? " Â· applyingâ€¦" : "");
+                    text: card.duty + (card.rpm != "" ? " · " + card.rpm : "") + (card.applying ? " · applying…" : "");
                     color: Theme.text-2;
                     font-size: Theme.size-caption;
                 }
@@ -201,7 +201,7 @@ component SensorTable inherits VerticalLayout {
         height: 30px;
         Rectangle { y: 0; height: 1px; background: Theme.separator; }
         HorizontalLayout {
-            Text { text: r.hw + " Â· "; color: Theme.text-3; font-size: Theme.size-body; vertical-alignment: center; }
+            Text { text: r.hw + " · "; color: Theme.text-3; font-size: Theme.size-body; vertical-alignment: center; }
             Text { text: r.label; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
             Text { text: r.value; color: Theme.text; font-size: Theme.size-body; width: 72px; horizontal-alignment: right; vertical-alignment: center; }
             Text { text: r.min; color: Theme.text-3; font-size: Theme.size-body; width: 64px; horizontal-alignment: right; vertical-alignment: center; }
@@ -301,7 +301,7 @@ export component LimitsPage inherits VerticalLayout {
                 Icon { source: @image-url("icons/limit.svg"); width: 40px; height: 40px; tint: Theme.text-3; x: (parent.width - self.width) / 2; }
                 Text { text: "No limits yet."; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; horizontal-alignment: center; }
                 Text {
-                    text: "Right-click any app on the Processes page and choose Limit network speedâ€¦";
+                    text: "Right-click any app on the Processes page and choose Limit network speed…";
                     color: Theme.text-2;
                     font-size: Theme.size-body;
                     horizontal-alignment: center;
@@ -368,8 +368,21 @@ export global OverlayCfg {
     in-out property <bool> recording;
     in property <bool> visible;
     in property <int> layout;
+    in property <[ColorChoice]> colors;
+    in property <float> width: 220;
+    in property <int> spacing: 1;
+    in property <float> radius: 8;
+    in property <bool> show-app: true;
     callback toggle-metric(string);
+    callback move-metric(string, int);
     callback set-layout(int);
+    callback set-width(float);
+    callback set-spacing(int);
+    callback set-radius(float);
+    callback set-show-app(bool);
+    callback set-color(string, string);
+    callback pick-color(string, color);
+    callback reset-look();
     callback set-position(int);
     callback set-scale(float);
     callback set-opacity(float);
@@ -405,10 +418,35 @@ export component OverlayPage inherits VerticalLayout {
                         alignment: start;
                         Text { text: "Show"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; }
                         Rectangle { height: 6px; }
-                        for m in OverlayCfg.metrics: CheckBox {
-                            text: m.label;
-                            checked: m.on;
-                            toggled => { OverlayCfg.toggle-metric(m.id); }
+                        Text {
+                            text: "Shown items come first, in the overlay's order. Use the arrows to move them.";
+                            color: Theme.text-2;
+                            font-size: Theme.size-caption;
+                            wrap: word-wrap;
+                        }
+                        Rectangle { height: 4px; }
+                        for m[i] in OverlayCfg.metrics: HorizontalLayout {
+                            spacing: 2px;
+                            height: 30px;
+                            CheckBox {
+                                horizontal-stretch: 1;
+                                y: (parent.height - self.height) / 2;
+                                text: m.label;
+                                checked: m.on;
+                                toggled => { OverlayCfg.toggle-metric(m.id); }
+                            }
+                            if m.on: IconButton {
+                                icon: @image-url("icons/chevron-up.svg");
+                                tooltip: "Move up";
+                                opacity: i > 0 ? 1 : 0.3;
+                                clicked => { OverlayCfg.move-metric(m.id, -1); }
+                            }
+                            if m.on: IconButton {
+                                icon: @image-url("icons/chevron-down.svg");
+                                tooltip: "Move down";
+                                opacity: i + 1 < OverlayCfg.metrics.length && OverlayCfg.metrics[i + 1].on ? 1 : 0.3;
+                                clicked => { OverlayCfg.move-metric(m.id, 1); }
+                            }
                         }
                     }
                 }
@@ -468,6 +506,51 @@ export component OverlayPage inherits VerticalLayout {
                         }
                         HorizontalLayout {
                             spacing: 12px;
+                            Text { text: "Width"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Slider {
+                                horizontal-stretch: 1;
+                                minimum: 160;
+                                maximum: 360;
+                                step: 10;
+                                value: OverlayCfg.width;
+                                released(v) => { OverlayCfg.set-width(v); }
+                            }
+                            Text { text: round(OverlayCfg.width) + " px"; width: 44px; color: Theme.text; font-size: Theme.size-body; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text { text: "Line spacing"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Segmented {
+                                options: ["Compact", "Normal", "Roomy"];
+                                current: OverlayCfg.spacing;
+                                selected(i) => { OverlayCfg.set-spacing(i); }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text { text: "Corners"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Slider {
+                                horizontal-stretch: 1;
+                                minimum: 0;
+                                maximum: 16;
+                                step: 1;
+                                value: OverlayCfg.radius;
+                                released(v) => { OverlayCfg.set-radius(v); }
+                            }
+                            Text { text: round(OverlayCfg.radius) + " px"; width: 44px; color: Theme.text; font-size: Theme.size-body; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text { text: "Game name"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Text { text: "Show the game's name next to FPS"; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; }
+                            Switch {
+                                checked: OverlayCfg.show-app;
+                                toggled(v) => { OverlayCfg.set-show-app(v); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
                             Text { text: "Shortcut"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
                             hk := FocusScope {
                                 horizontal-stretch: 1;
@@ -482,7 +565,7 @@ export component OverlayPage inherits VerticalLayout {
                                     if (!self.has-focus) { OverlayCfg.recording = false; }
                                 }
                                 Button {
-                                    text: OverlayCfg.recording ? "Press keysâ€¦" : OverlayCfg.hotkey;
+                                    text: OverlayCfg.recording ? "Press keys…" : OverlayCfg.hotkey;
                                     variant: OverlayCfg.recording ? "primary" : "default";
                                     clicked => {
                                         OverlayCfg.recording = true;
@@ -492,6 +575,52 @@ export component OverlayPage inherits VerticalLayout {
                             }
                         }
                     }
+                }
+            }
+            Card {
+                height: colors-col.preferred-height;
+                colors-col := VerticalLayout {
+                    padding: Theme.space-lg;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        Text { text: "Colors"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                        Button { text: "Reset look"; clicked => { OverlayCfg.reset-look(); } }
+                    }
+                    for c in OverlayCfg.colors: HorizontalLayout {
+                        spacing: 12px;
+                        height: 32px;
+                        Text { text: c.label; width: 120px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            for sw in c.swatches: Rectangle {
+                                width: 24px;
+                                height: 24px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 12px;
+                                background: sw;
+                                border-width: sw == c.current ? 2px : 1px;
+                                border-color: sw == c.current ? Theme.accent : Theme.separator-strong;
+                                TouchArea { mouse-cursor: pointer; clicked => { OverlayCfg.pick-color(c.id, sw); } }
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Rectangle {
+                            width: 24px;
+                            height: 24px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 4px;
+                            background: c.current;
+                            border-width: 1px;
+                            border-color: Theme.separator-strong;
+                        }
+                        TextField {
+                            width: 110px;
+                            text: c.hex;
+                            placeholder: "#rrggbb";
+                            accepted(t) => { OverlayCfg.set-color(c.id, t); }
+                        }
+                    }
+                    Text { text: "Type a color as #rrggbb and press Enter."; color: Theme.text-3; font-size: Theme.size-caption; }
                 }
             }
             Note { text: "The overlay works over games in windowed or borderless mode. Exclusive fullscreen games draw over every other window, so switch them to borderless. FPS is counted for DirectX games (9 to 12) and needs administrator rights."; }
@@ -586,30 +715,33 @@ component OverlayGraph inherits Rectangle {
     in property <string> label;
     in property <string> max-label;
     in property <length> plot-h: 40px * root.s;
+    in property <color> line-color;
+    in property <color> label-color;
+    in property <color> value-color;
     VerticalLayout {
         spacing: 2px * root.s;
         HorizontalLayout {
-            Text { text: "FRAME TIME"; color: #a1a1a6; font-size: 10px * root.s; font-weight: 600; }
+            Text { text: "FRAME TIME"; color: root.label-color; font-size: 10px * root.s; font-weight: 600; }
             Rectangle { horizontal-stretch: 1; }
-            Text { text: root.label; color: #f5f5f7; font-size: 11px * root.s; font-weight: 600; }
+            Text { text: root.label; color: root.value-color; font-size: 11px * root.s; font-weight: 600; }
         }
         Rectangle {
             height: root.plot-h;
             border-radius: 3px * root.s;
-            background: #ffffff0d;
+            background: root.value-color.with-alpha(0.06);
             Path {
                 fit: fill;
                 viewbox-width: 100;
                 viewbox-height: 100;
                 commands: root.path;
-                stroke: #3fb950;
+                stroke: root.line-color;
                 stroke-width: 1.5px * root.s;
             }
             Text {
                 x: 4px * root.s;
                 y: 2px * root.s;
                 text: root.max-label;
-                color: #6e6e73;
+                color: root.label-color.with-alpha(0.7);
                 font-size: 9px * root.s;
             }
         }
@@ -624,11 +756,19 @@ export component OverlayWindow inherits Window {
     in property <string> graph-path;
     in property <string> graph-label;
     in property <string> graph-max;
+    in property <color> bg: #0a0a0c;
+    in property <color> value-color: #f5f5f7;
+    in property <color> label-color: #a1a1a6;
+    in property <color> accent: #3fb950;
+    in property <color> warn: #fbb315;
+    in property <length> list-width: 220px;
+    // Height of one row in the list, before scaling.
+    in property <length> line-h: 23px;
     title: "Task Manager overlay";
     no-frame: true;
     always-on-top: true;
-    background: #0a0a0c;
-    width: root.horizontal ? row.preferred-width : 220px * ui-scale;
+    background: root.bg;
+    width: root.horizontal ? row.preferred-width : root.list-width * ui-scale;
     height: root.horizontal ? 50px * ui-scale : col.preferred-height;
 
     // Vertical list
@@ -640,19 +780,19 @@ export component OverlayWindow inherits Window {
             padding-left: 12px * root.ui-scale;
             padding-right: 12px * root.ui-scale;
             for l in root.lines: HorizontalLayout {
-                height: 23px * root.ui-scale;
+                height: root.line-h * root.ui-scale;
                 spacing: 8px * root.ui-scale;
                 Text {
                     text: l.key;
-                    width: 44px * root.ui-scale;
-                    color: #a1a1a6;
+                    width: 48px * root.ui-scale;
+                    color: root.label-color;
                     font-size: 12px * root.ui-scale;
                     font-weight: 600;
                     vertical-alignment: center;
                 }
                 Text {
                     text: l.value;
-                    color: l.tone == 1 ? #3fb950 : l.tone == 2 ? #fbb315 : #f5f5f7;
+                    color: l.tone == 1 ? root.accent : l.tone == 2 ? root.warn : root.value-color;
                     font-size: 15px * root.ui-scale;
                     font-weight: 700;
                     vertical-alignment: center;
@@ -660,7 +800,7 @@ export component OverlayWindow inherits Window {
                 Text {
                     text: l.extra;
                     horizontal-stretch: 1;
-                    color: l.tone >= 2 ? #fbb315 : #a1a1a6;
+                    color: l.tone >= 2 ? root.warn : root.label-color;
                     font-size: 12px * root.ui-scale;
                     vertical-alignment: center;
                     overflow: elide;
@@ -671,6 +811,9 @@ export component OverlayWindow inherits Window {
                 path: root.graph-path;
                 label: root.graph-label;
                 max-label: root.graph-max;
+                line-color: root.accent;
+                label-color: root.label-color;
+                value-color: root.value-color;
                 height: 56px * root.ui-scale;
             }
         }
@@ -684,26 +827,26 @@ export component OverlayWindow inherits Window {
             padding-bottom: 4px * root.ui-scale;
             padding-left: 12px * root.ui-scale;
             padding-right: 12px * root.ui-scale;
-            spacing: 16px * root.ui-scale;
+            spacing: (root.line-h - 7px) * root.ui-scale;
             for l in root.lines: HorizontalLayout {
                 spacing: 5px * root.ui-scale;
                 Text {
                     text: l.key;
-                    color: #a1a1a6;
+                    color: root.label-color;
                     font-size: 11px * root.ui-scale;
                     font-weight: 600;
                     vertical-alignment: center;
                 }
                 Text {
                     text: l.value;
-                    color: l.tone == 1 ? #3fb950 : l.tone == 2 ? #fbb315 : #f5f5f7;
+                    color: l.tone == 1 ? root.accent : l.tone == 2 ? root.warn : root.value-color;
                     font-size: 14px * root.ui-scale;
                     font-weight: 700;
                     vertical-alignment: center;
                 }
                 if l.extra != "": Text {
                     text: l.extra;
-                    color: l.tone >= 2 ? #fbb315 : #a1a1a6;
+                    color: l.tone >= 2 ? root.warn : root.label-color;
                     font-size: 11px * root.ui-scale;
                     vertical-alignment: center;
                 }
@@ -714,6 +857,9 @@ export component OverlayWindow inherits Window {
                 path: root.graph-path;
                 label: root.graph-label;
                 max-label: root.graph-max;
+                line-color: root.accent;
+                label-color: root.label-color;
+                value-color: root.value-color;
                 plot-h: 22px * root.ui-scale;
             }
         }
