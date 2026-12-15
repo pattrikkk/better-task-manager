@@ -82,7 +82,7 @@ export function DetailsView({ snapshot, focusPid }: { snapshot: Snapshot; focusP
 
   return (
     <>
-      <header className="page-header">
+      <header className="page-header" data-tauri-drag-region>
         <h1>Details</h1>
         <span className="muted num">{snapshot.processes.length} processes</span>
         <span className="spacer" />

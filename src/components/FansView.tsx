@@ -103,7 +103,7 @@ export function FansView({ sensors, snapshot }: { sensors: SensorsPayload | null
 function Page({ children }: { children: React.ReactNode }) {
   return (
     <>
-      <header className="page-header"><h1>Fans &amp; temperatures</h1></header>
+      <header className="page-header" data-tauri-drag-region><h1>Fans &amp; temperatures</h1></header>
       <div className="page-body scroll">{children}</div>
     </>
   );

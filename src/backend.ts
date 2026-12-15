@@ -2,7 +2,7 @@
 // these functions; they never touch Tauri APIs directly.
 import type {
   FanMode, LimitStatus, OverlayPayload, OverlaySettings, Priority, ProcessDetails, ProcessFlags,
-  SensorsPayload, Service, Settings, Snapshot, StartupItem, SystemInfo, UserRow,
+  SensorsPayload, Service, Settings, Snapshot, StartupItem, SystemInfo, SystemTheme, UserRow,
 } from "./types";
 
 type Unlisten = () => void;
@@ -43,6 +43,8 @@ export interface Backend {
   getNetLimits(): Promise<[LimitStatus[], string | null]>;
   setNetLimit(app: string, down: number | null, up: number | null): Promise<void>;
   getSettings(): Promise<Settings>;
+  getSystemTheme(): Promise<SystemTheme>;
+  onTheme(cb: (t: SystemTheme) => void): Promise<Unlisten>;
   setOverlaySettings(overlay: OverlaySettings): Promise<void>;
   toggleOverlay(): Promise<boolean>;
   setAlwaysOnTop(on: boolean): Promise<void>;
@@ -89,6 +91,8 @@ async function tauriBackend(): Promise<Backend> {
     getNetLimits: () => invoke("get_net_limits"),
     setNetLimit: (app, down, up) => invoke("set_net_limit", { app, down, up }),
     getSettings: () => invoke("get_settings"),
+    getSystemTheme: () => invoke("get_system_theme"),
+    onTheme: on<SystemTheme>("taskmgr://theme"),
     setOverlaySettings: (overlay) => invoke("set_overlay_settings", { overlay }),
     toggleOverlay: () => invoke("toggle_overlay"),
     setAlwaysOnTop: (on) => invoke("set_always_on_top", { on }),

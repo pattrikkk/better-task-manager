@@ -283,6 +283,14 @@ export function mockBackend(): Backend {
       else limits[app] = { app, limit: { down, up }, downRate: 0, upRate: 0, dropped: 0 };
     },
     getSettings: async () => settings,
+    // Preview: follow the browser's color scheme with the default Windows blue.
+    getSystemTheme: async () => previewTheme(),
+    onTheme: async (cb) => {
+      const mq = window.matchMedia("(prefers-color-scheme: dark)");
+      const fn = () => cb(previewTheme());
+      mq.addEventListener("change", fn);
+      return () => mq.removeEventListener("change", fn);
+    },
     setOverlaySettings: async (o) => { settings.overlay = o; Object.assign(overlay, o); },
     toggleOverlay: async () => (overlay.visible = !overlay.visible),
     setAlwaysOnTop: async (on) => { settings.alwaysOnTop = on; },
@@ -322,4 +330,9 @@ export function mockBackend(): Backend {
     setUpdateInterval: async (ms) => (interval = Math.min(5000, Math.max(500, ms))),
     setPaused: async (v) => { paused = v; },
   };
+}
+
+function previewTheme() {
+  const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  return { dark, accent: dark ? "#4cc2ff" : "#005fb8", accentBase: "#0078d4" };
 }

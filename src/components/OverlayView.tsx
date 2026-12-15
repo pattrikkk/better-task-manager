@@ -41,7 +41,7 @@ export function OverlayView({ settings, setSettings, visible }: { settings: Sett
 
   return (
     <>
-      <header className="page-header">
+      <header className="page-header" data-tauri-drag-region>
         <h1>Game overlay</h1>
         <span className="spacer" />
         <button className={`btn ${visible ? "" : "btn-primary"}`} onClick={() => api.toggleOverlay().then((v) => setSettings({ ...settings, overlay: { ...o, visible: v } }))}>
@@ -116,7 +116,7 @@ export function SettingsView({ settings, setSettings, intervalMs, onInterval, el
   const { api, toast } = useApp();
   return (
     <>
-      <header className="page-header"><h1>Settings</h1></header>
+      <header className="page-header" data-tauri-drag-region><h1>Settings</h1></header>
       <div className="page-body scroll">
         <section className="card form">
           <label>

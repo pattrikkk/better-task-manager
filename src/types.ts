@@ -275,3 +275,11 @@ export interface OverlayPayload {
   netTx: number;
   settings: OverlaySettings;
 }
+
+/** Windows' light/dark app mode and accent color. */
+export interface SystemTheme {
+  dark: boolean;
+  /** Accent as Windows shows it on this background ("#rrggbb"). */
+  accent: string;
+  accentBase: string;
+}

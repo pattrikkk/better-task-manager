@@ -250,7 +250,7 @@ export function PerformanceView({ snapshot: s, info, intervalMs, sensors }: Prop
 
   return (
     <>
-      <header className="page-header">
+      <header className="page-header" data-tauri-drag-region>
         <h1>Performance</h1>
       </header>
       <div className="perf">

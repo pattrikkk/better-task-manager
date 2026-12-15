@@ -85,7 +85,7 @@ export function ServicesView({ openMenu }: { openMenu: (items: MenuItem[], x: nu
 
   return (
     <>
-      <header className="page-header">
+      <header className="page-header" data-tauri-drag-region>
         <h1>Services</h1>
         <span className="muted num">{list ? `${list.filter(running).length} of ${list.length} running` : ""}</span>
         <span className="spacer" />

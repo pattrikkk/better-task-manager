@@ -34,6 +34,7 @@ use win::proc::Priority;
 
 pub const SNAPSHOT_EVENT: &str = "taskmgr://snapshot";
 pub const SENSORS_EVENT: &str = "taskmgr://sensors";
+pub const THEME_EVENT: &str = "taskmgr://theme";
 pub const OVERLAY_EVENT: &str = "taskmgr://overlay";
 const MIN_INTERVAL_MS: u64 = 500;
 const MAX_INTERVAL_MS: u64 = 5000;
@@ -354,6 +355,30 @@ fn set_net_limit(state: S<'_>, app: String, down: Option<u64>, up: Option<u64>) 
 // --------------------------------------------------------------- overlay --
 
 #[tauri::command]
+fn get_system_theme() -> win::theme::SystemTheme {
+    win::theme::current()
+}
+
+/// Follows Settings > Personalization: light/dark and accent changes reach the UI
+/// within about a second, without a restart.
+fn spawn_theme_watcher(app: AppHandle) {
+    std::thread::Builder::new()
+        .name("theme".into())
+        .spawn(move || {
+            let mut last = win::theme::current();
+            loop {
+                std::thread::sleep(Duration::from_millis(1000));
+                let now = win::theme::current();
+                if now != last {
+                    let _ = app.emit(THEME_EVENT, &now);
+                    last = now;
+                }
+            }
+        })
+        .expect("theme thread");
+}
+
+#[tauri::command]
 fn get_settings(state: S<'_>) -> Settings {
     lock(&state.settings).clone()
 }
@@ -644,6 +669,7 @@ pub fn run() {
                 let _ = main.set_always_on_top(settings.always_on_top);
             }
             apply_overlay(&handle, &state, &settings.overlay);
+            spawn_theme_watcher(handle.clone());
             spawn_sampler(handle.clone(), state.clone());
             spawn_hardware(handle, state);
             Ok(())
@@ -678,6 +704,7 @@ pub fn run() {
             get_net_limits,
             set_net_limit,
             get_settings,
+            get_system_theme,
             set_overlay_settings,
             toggle_overlay,
             set_always_on_top,

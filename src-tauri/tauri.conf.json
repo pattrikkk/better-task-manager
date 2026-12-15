@@ -20,7 +20,9 @@
         "minHeight": 620,
         "theme": "Dark",
         "backgroundColor": "#0b0b0c",
-        "center": true
+        "center": true,
+        "decorations": false,
+        "shadow": true
       },
       {
         "label": "overlay",

@@ -7,6 +7,7 @@ pub mod icons;
 pub mod proc;
 pub mod services;
 pub mod startup;
+pub mod theme;
 pub mod users;
 
 use windows::core::PCWSTR;

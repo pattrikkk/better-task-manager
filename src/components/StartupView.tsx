@@ -65,7 +65,7 @@ export function StartupView({ openMenu }: { openMenu: (items: MenuItem[], x: num
 
   return (
     <>
-      <header className="page-header">
+      <header className="page-header" data-tauri-drag-region>
         <h1>Startup apps</h1>
         <span className="muted num">{items ? `${items.filter((i) => i.enabled).length} of ${items.length} enabled` : ""}</span>
         <span className="spacer" />

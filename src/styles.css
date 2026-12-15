@@ -19,8 +19,21 @@
   --text-2: #a1a1a6;
   --text-3: #6e6e73;
 
-  --accent: #2997ff;
-  --accent-soft: rgba(41, 151, 255, 0.16);
+  /* The accent is replaced at runtime with the Windows accent (theme.ts). */
+  --accent: #4cc2ff;
+  --accent-rgb: 76 194 255;
+  --on-accent: #000;
+  --accent-soft: rgb(var(--accent-rgb) / 0.16);
+  --hover-fill: rgba(255, 255, 255, 0.06);
+  --press-fill: rgba(255, 255, 255, 0.04);
+  --row-hover: rgba(255, 255, 255, 0.035);
+  --scrim: rgba(0, 0, 0, 0.5);
+  --shadow: rgba(0, 0, 0, 0.45);
+  --danger-text: #ff7b72;
+  --good: #3fb950;
+  --scrollbar: rgba(255, 255, 255, 0.12);
+  --scrollbar-hover: rgba(255, 255, 255, 0.22);
+  --menu-bg: rgba(40, 40, 44, 0.96);
   --critical: #dc3c3d;
   --critical-hover: #e5504f;
   --warning: #fbb315;
@@ -48,7 +61,46 @@
   --text-body: 400 13px/1.45 var(--font);
   --text-caption: 400 12px/1.4 var(--font);
 
+  /* Motion: short, decelerating, never bouncy. Exits run faster than entrances. */
   --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 120ms;
+  --dur: 200ms;
+  --dur-enter: 280ms;
+}
+
+/* Light app mode in Windows. Same structure, its own steps (not an inverted dark theme). */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f3f3;
+  --sidebar: #ebebeb;
+  --surface: #ffffff;
+  --surface-2: #f9f9f9;
+  --surface-hover: #f0f0f0;
+  --separator: rgba(0, 0, 0, 0.07);
+  --separator-strong: rgba(0, 0, 0, 0.13);
+  --text: #1b1b1b;
+  --text-2: #5d5d5d;
+  --text-3: #8b8b8b;
+  --critical: #c42b1c;
+  --critical-hover: #b3261a;
+  --warning: #9d5d00;
+  --hover-fill: rgba(0, 0, 0, 0.05);
+  --press-fill: rgba(0, 0, 0, 0.035);
+  --row-hover: rgba(0, 0, 0, 0.03);
+  --scrim: rgba(0, 0, 0, 0.3);
+  --shadow: rgba(0, 0, 0, 0.16);
+  --danger-text: #c42b1c;
+  --good: #1a7f37;
+  --scrollbar: rgba(0, 0, 0, 0.18);
+  --scrollbar-hover: rgba(0, 0, 0, 0.3);
+  --menu-bg: rgba(252, 252, 252, 0.97);
+  --series-cpu: #1f6fd1;
+  --series-mem: #7a5ccf;
+  --series-disk: #00866c;
+  --series-net: #a86d00;
+  --series-gpu: #c4316e;
+  --series-alt: #c2531b;
 }
 
 * { box-sizing: border-box; }
@@ -125,7 +177,9 @@ button, input, select { font: inherit; color: inherit; }
   width: 3px;
   border-radius: 2px;
   background: var(--accent);
+  animation: indicator var(--dur) var(--ease-out);
 }
+@keyframes indicator { from { transform: scaleY(0.3); opacity: 0; } }
 .nav-item svg { width: 18px; height: 18px; flex: none; }
 
 .sidebar-foot {
@@ -227,7 +281,7 @@ button, input, select { font: inherit; color: inherit; }
 .btn:disabled { opacity: 0.45; }
 .btn-danger { background: var(--critical); border-color: transparent; color: #fff; }
 .btn-danger:hover:not(:disabled) { background: var(--critical-hover); }
-.btn-primary { background: var(--accent); border-color: transparent; color: #fff; }
+.btn-primary { background: var(--accent); border-color: transparent; color: var(--on-accent); }
 .btn-primary:hover:not(:disabled) { filter: brightness(1.1); }
 
 /* ---------- Tables ---------- */
@@ -287,7 +341,7 @@ button, input, select { font: inherit; color: inherit; }
   align-items: stretch;
   cursor: default;
 }
-.vt-row:hover > .vt-td { background-color: rgba(255, 255, 255, 0.035); }
+.vt-row:hover > .vt-td { background-color: var(--row-hover); }
 .vt-row[aria-selected="true"] > .vt-td { background-color: var(--accent-soft); }
 .vt-row[aria-selected="true"] > .vt-td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .vt-td {
@@ -325,7 +379,7 @@ button, input, select { font: inherit; color: inherit; }
 .lock { width: 12px; height: 12px; color: var(--text-3); flex: none; }
 .status-icons { display: flex; align-items: center; gap: 4px; color: var(--text-2); font: var(--text-caption); }
 .st-ico { width: 14px; height: 14px; flex: none; }
-.st-ico.eco { color: #3fb950; }
+.st-ico.eco { color: var(--good); }
 .st-ico.lim { color: var(--series-net); }
 
 .toggle-inline { display: flex; align-items: center; gap: 6px; color: var(--text-2); font: var(--text-caption); }
@@ -346,7 +400,7 @@ button, input, select { font: inherit; color: inherit; }
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  animation: slideIn 0.25s var(--ease);
+  animation: slideIn var(--dur-enter) var(--ease-out);
 }
 @keyframes slideIn { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
 
@@ -457,14 +511,14 @@ dl.props dd { margin: 0; word-break: break-all; user-select: text; }
 .tooltip {
   position: absolute;
   pointer-events: none;
-  background: rgba(44, 44, 48, 0.92);
+  background: var(--menu-bg);
   backdrop-filter: blur(20px);
   border: 1px solid var(--separator-strong);
   border-radius: 8px;
   padding: 6px 10px;
   font: var(--text-caption);
   white-space: nowrap;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 4px 24px var(--shadow);
   transform: translate(-50%, calc(-100% - 10px));
   font-variant-numeric: tabular-nums;
 }
@@ -511,10 +565,10 @@ dl.props dd { margin: 0; word-break: break-all; user-select: text; }
 /* ---------- Dialog & toast ---------- */
 .scrim {
   position: fixed; inset: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--scrim);
   display: grid; place-items: center;
   z-index: 10;
-  animation: fade 0.15s var(--ease);
+  animation: fade var(--dur) var(--ease-out);
 }
 @keyframes fade { from { opacity: 0; } }
 .dialog {
@@ -523,8 +577,8 @@ dl.props dd { margin: 0; word-break: break-all; user-select: text; }
   border: 1px solid var(--separator-strong);
   border-radius: var(--radius-lg);
   padding: var(--space-lg);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
-  animation: pop 0.2s var(--ease);
+  box-shadow: 0 24px 64px var(--shadow);
+  animation: pop var(--dur-enter) var(--ease-out);
 }
 @keyframes pop { from { opacity: 0; transform: scale(0.97); } }
 .dialog h3 { margin: 0 0 var(--space-sm); font: var(--text-headline); font-size: 17px; }
@@ -536,14 +590,14 @@ dl.props dd { margin: 0; word-break: break-all; user-select: text; }
   bottom: 48px;
   left: 50%;
   transform: translateX(-50%);
-  background: rgba(44, 44, 48, 0.95);
+  background: var(--menu-bg);
   backdrop-filter: blur(20px);
   border: 1px solid var(--separator-strong);
   border-radius: 999px;
   padding: 8px 16px;
   z-index: 20;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-  animation: fadeUp 0.25s var(--ease);
+  box-shadow: 0 8px 24px var(--shadow);
+  animation: fadeUp var(--dur-enter) var(--ease-out);
   display: flex; gap: 8px; align-items: center;
 }
 .toast.error { border-color: rgba(220, 60, 61, 0.6); }
@@ -551,18 +605,37 @@ dl.props dd { margin: 0; word-break: break-all; user-select: text; }
 
 .loading { display: grid; place-items: center; height: 100%; color: var(--text-2); }
 
+/* ---------- Window chrome (no Windows title bar) ---------- */
+.app { position: relative; }
+.drag-strip { position: absolute; top: 0; left: 0; right: 138px; height: 12px; z-index: 5; }
+.win-controls { position: absolute; top: 0; right: 0; z-index: 6; display: flex; }
+.win-btn {
+  width: 46px; height: 32px;
+  display: grid; place-items: center;
+  border: 0; background: transparent; color: var(--text-2);
+  transition: background 0.1s var(--ease), color 0.1s var(--ease);
+}
+.win-btn svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; shape-rendering: crispEdges; }
+.win-btn:hover { background: var(--hover-fill); color: var(--text); }
+.win-btn:active { background: var(--press-fill); }
+.win-btn.close:hover { background: #c42b1c; color: #fff; }
+.win-btn:focus-visible { outline-offset: -2px; }
+.page-header { padding-top: 36px; padding-right: calc(var(--space-lg)); }
+.sidebar { padding-top: 24px; }
+
 /* ---------- Menus ---------- */
 .menu {
   position: fixed;
   z-index: 30;
   min-width: 220px;
   padding: 4px;
-  background: rgba(40, 40, 44, 0.96);
+  background: var(--menu-bg);
   backdrop-filter: blur(24px);
   border: 1px solid var(--separator-strong);
   border-radius: var(--radius);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
-  animation: pop 0.12s var(--ease);
+  box-shadow: 0 12px 40px var(--shadow);
+  animation: pop var(--dur-fast) var(--ease-out);
+  transform-origin: top left;
 }
 .menu-row { position: relative; }
 .menu-item {
@@ -580,7 +653,7 @@ dl.props dd { margin: 0; word-break: break-all; user-select: text; }
 }
 .menu-item:hover:not(:disabled), .menu-item:focus-visible, .menu-item[aria-expanded="true"] { background: var(--surface-hover); outline: none; }
 .menu-item:disabled { opacity: 0.4; }
-.menu-item.danger { color: #ff7b72; }
+.menu-item.danger { color: var(--danger-text); }
 .menu-check { display: grid; place-items: center; color: var(--accent); font-weight: 600; }
 .menu-ico { width: 16px; height: 16px; }
 .menu-hint { font: var(--text-caption); color: var(--text-3); padding-left: var(--space-md); }
@@ -611,7 +684,7 @@ dl.props dd { margin: 0; word-break: break-all; user-select: text; }
 .banner.warn { background: rgba(251, 179, 21, 0.08); border-color: rgba(251, 179, 21, 0.35); }
 .banner.warn svg { color: var(--warning); }
 .banner.error { background: rgba(220, 60, 61, 0.1); border-color: rgba(220, 60, 61, 0.45); }
-.banner.error svg { color: #ff7b72; }
+.banner.error svg { color: var(--danger-text); }
 
 .form { display: grid; gap: var(--space-md); }
 .form > label { display: grid; grid-template-columns: 140px auto 1fr; gap: var(--space-md); align-items: center; }
@@ -705,7 +778,7 @@ html.overlay-root, html.overlay-root body, html.overlay-root #root { background:
 .ovl-cpu .ovl-x, .ovl-gpu .ovl-x { font-size: 1em; font-weight: 700; }
 
 .toast-region { position: fixed; bottom: 48px; left: 50%; transform: translateX(-50%); z-index: 40; }
-.toast-region .toast { position: static; transform: none; animation: fadeUp2 0.25s var(--ease); }
+.toast-region .toast { position: static; transform: none; animation: fadeUp2 var(--dur-enter) var(--ease-out); }
 @keyframes fadeUp2 { from { opacity: 0; transform: translateY(8px); } }
 
 /* Compact sidebar on smaller windows: icons only. */
@@ -721,11 +794,35 @@ html.overlay-root, html.overlay-root body, html.overlay-root #root { background:
   .perf { grid-template-columns: 220px 1fr; }
 }
 
+/* ---------- Motion ---------- */
+/* A page enters once when you switch to it; nothing else on it moves. */
+.main { animation: pageIn var(--dur) var(--ease-out); }
+@keyframes pageIn { from { opacity: 0; transform: translateY(4px); } }
+
+/* Buttons press in on click; the hover state itself stays still. */
+.btn, .nav-item, .win-btn, .link-button, .menu-item {
+  transition-property: background-color, color, border-color, filter, transform;
+  transition-duration: var(--dur-fast);
+  transition-timing-function: var(--ease);
+}
+.btn:active:not(:disabled), .nav-item:active { transform: scale(0.97); }
+.perf-tile:active { transform: scale(0.99); }
+.perf-tile { transition: background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+
+/* Following a Windows light/dark switch: colors cross-fade instead of snapping. */
+.theme-switching, .theme-switching * {
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease), fill var(--dur) var(--ease), stroke var(--dur) var(--ease) !important;
+}
+
+/* Reduced motion: no movement, but fades and color changes still explain what changed. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .btn:active, .nav-item:active, .perf-tile:active { transform: none; }
+  .main, .menu, .dialog, .toast, .toast-region .toast, .detail { animation-name: fade !important; }
+  .nav-item[aria-current="page"]::before { animation: none; }
 }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
-::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, 0.22); }
+::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--scrollbar-hover); }
 ::-webkit-scrollbar-track { background: transparent; }

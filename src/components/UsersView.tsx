@@ -12,7 +12,7 @@ export function UsersView({ snapshot }: { snapshot: Snapshot }) {
   }, [api, snapshot.timestamp]);
   return (
     <>
-      <header className="page-header">
+      <header className="page-header" data-tauri-drag-region>
         <h1>Users</h1>
         <span className="muted num">{users.length} signed in</span>
       </header>

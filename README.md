@@ -10,6 +10,7 @@ A task manager for Windows 11 built with Tauri 2, a Rust back end and a React in
 - **Fans & temperatures**: all sensors, plus Auto, Fixed or Curve control for every fan the hardware allows.
 - **Network limits**: per-app download and upload limits.
 - **Game overlay**: FPS, CPU and GPU usage and temperature, VRAM, RAM and network, drawn over games. Toggle it with **Ctrl+Shift+O** (configurable).
+- **Looks like your Windows**: follows the light or dark app mode and the accent color from Settings > Personalization, and switches live when you change them. No title bar: just the minimize, maximize and close buttons. Motion is short and subtle, and respects "Animation effects" being off.
 
 ## Architecture
 

@@ -428,8 +428,8 @@ impl Engine {
         for (name, data) in networks.list() {
             let (rx, tx) = (data.total_received(), data.total_transmitted());
             next_prev.insert(name.clone(), (rx, tx));
-            if rx == 0 && tx == 0 {
-                continue; // never-used virtual adapters
+            if rx == 0 && tx == 0 || is_filter_binding(name) {
+                continue; // never-used virtual adapters, and driver copies of real ones
             }
             let (prx, ptx) = self.net_prev.get(name).copied().unwrap_or((rx, tx));
             interfaces.push(InterfaceStats {
@@ -599,6 +599,27 @@ mod tests {
         assert!(d.exe.is_some());
         assert!(matches!(e.end_process(me.pid, me.start_time), Err(KillError::Protected(_))));
         assert!(matches!(e.end_process(me.pid, me.start_time + 1), Err(KillError::Recycled)));
+    }
+}
+
+/// Packet-capture and filter drivers (Npcap, WFP, QoS) show up as extra copies of
+/// a real adapter named "<adapter>-<driver>-0000". They carry the same traffic.
+fn is_filter_binding(name: &str) -> bool {
+    let b = name.as_bytes();
+    b.len() > 5
+        && b[b.len() - 5] == b'-'
+        && b[b.len() - 4..].iter().all(u8::is_ascii_digit)
+}
+
+#[cfg(test)]
+mod filter_tests {
+    #[test]
+    fn filter_bindings() {
+        assert!(super::is_filter_binding("Ethernet-Npcap Packet Driver (NPCAP)-0000"));
+        assert!(super::is_filter_binding("Wi-Fi-WFP Native MAC Layer LightWeight Filter-0001"));
+        assert!(!super::is_filter_binding("Ethernet"));
+        assert!(!super::is_filter_binding("vEthernet (WSL (Hyper-V firewall))"));
+        assert!(!super::is_filter_binding("Ethernet 2"));
     }
 }
 

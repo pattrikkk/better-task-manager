@@ -84,7 +84,7 @@ export function NetLimitsView({ snapshot, error }: { snapshot: Snapshot; error: 
   const running = (app: string) => snapshot.processes.filter((p) => p.name.toLowerCase() === app).length;
   return (
     <>
-      <header className="page-header"><h1>Network limits</h1></header>
+      <header className="page-header" data-tauri-drag-region><h1>Network limits</h1></header>
       <div className="page-body scroll">
         {error && <div className="banner error"><WarnIcon /><div>{error}</div></div>}
         <section className="card">

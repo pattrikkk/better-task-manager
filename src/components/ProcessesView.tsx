@@ -30,7 +30,7 @@ type Row = Group | Child | Heading;
 /** Cell tint scaled to a "busy" reference, like Task Manager's heat columns. */
 function heat(v: number, ref: number): React.CSSProperties | undefined {
   const a = Math.min(v / ref, 1);
-  return a > 0.02 ? { backgroundColor: `rgba(51, 140, 237, ${(0.06 + a * 0.3).toFixed(3)})` } : undefined;
+  return a > 0.02 ? { backgroundColor: `rgb(var(--accent-rgb) / ${(0.06 + a * 0.3).toFixed(3)})` } : undefined;
 }
 
 function sectionOf(p: ProcessRow, apps: Set<string>): Section {
@@ -257,7 +257,7 @@ export function ProcessesView({ snapshot }: Props) {
 
   return (
     <>
-      <header className="page-header">
+      <header className="page-header" data-tauri-drag-region>
         <h1>Processes</h1>
         <span className="muted num">{snapshot.processes.length} running</span>
         <span className="spacer" />

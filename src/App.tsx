@@ -16,6 +16,7 @@ import { ProcessesView } from "./components/ProcessesView";
 import { ServicesView } from "./components/ServicesView";
 import { StartupView } from "./components/StartupView";
 import { UsersView } from "./components/UsersView";
+import { WindowControls } from "./components/WindowControls";
 
 type View = "processes" | "performance" | "startup" | "users" | "details" | "services" | "fans" | "limits" | "overlay" | "settings";
 interface Toast { id: number; text: string; error: boolean }
@@ -229,8 +230,11 @@ export default function App() {
   return (
     <Ctx.Provider value={ctx}>
       <div className="app">
+        {/* Invisible strip along the top edge: drag to move, double-click to maximize. */}
+        <div className="drag-strip" data-tauri-drag-region />
+        <WindowControls />
         <nav className="sidebar" aria-label="Sections">
-          <div className="brand">
+          <div className="brand" data-tauri-drag-region>
             <AppMark className="brand-mark" />
             <span className="nav-label">Task Manager</span>
           </div>
