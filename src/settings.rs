@@ -45,11 +45,14 @@ pub struct Settings {
     pub fans: HashMap<String, FanMode>,
     pub always_on_top: bool,
     pub update_ms: u64,
+    /// Closing the window keeps Task Manager running in the tray
+    /// (fan curves, network limits and the overlay keep working).
+    pub run_in_background: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { overlay: OverlaySettings::default(), fans: HashMap::new(), always_on_top: false, update_ms: 1000 }
+        Self { overlay: OverlaySettings::default(), fans: HashMap::new(), always_on_top: false, update_ms: 1000, run_in_background: true }
     }
 }
 

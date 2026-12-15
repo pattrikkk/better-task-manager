@@ -515,6 +515,8 @@ export component PageHeader inherits HorizontalLayout {
     padding-bottom: Theme.space-md;
     spacing: 12px;
     height: 36px + 32px + Theme.space-md;
+    // Every control in the header sits on the same center line (the 32px row).
+    cross-axis-alignment: center;
     Text {
         text: root.title;
         color: Theme.text;
@@ -522,11 +524,17 @@ export component PageHeader inherits HorizontalLayout {
         font-weight: 600;
         vertical-alignment: center;
     }
-    Text {
-        text: root.subtitle;
-        color: Theme.text-2;
-        font-size: Theme.size-body;
-        vertical-alignment: center;
+    // The subtitle shares the title's baseline.
+    if root.subtitle != "": VerticalLayout {
+        height: 32px;
+        padding-bottom: 7px;
+        Text {
+            text: root.subtitle;
+            color: Theme.text-2;
+            font-size: Theme.size-body;
+            vertical-alignment: bottom;
+            vertical-stretch: 1;
+        }
     }
     Rectangle { horizontal-stretch: 1; }
     @children

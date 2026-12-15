@@ -382,7 +382,6 @@ export component OverlayPage inherits VerticalLayout {
     PageHeader {
         title: "Game overlay";
         Button {
-            y: (parent.height - self.height) / 2;
             text: OverlayCfg.visible ? "Hide overlay" : "Show overlay";
             variant: OverlayCfg.visible ? "default" : "primary";
             clicked => { OverlayCfg.toggle-visible(); }
@@ -504,9 +503,11 @@ export component OverlayPage inherits VerticalLayout {
 
 export global SettingsCfg {
     in property <bool> always-on-top;
+    in property <bool> run-in-background;
     in property <string> admin-text;
     in property <string> version;
     callback set-always-on-top(bool);
+    callback set-run-in-background(bool);
 }
 
 export component SettingsPage inherits VerticalLayout {
@@ -540,6 +541,25 @@ export component SettingsPage inherits VerticalLayout {
                     Switch {
                         checked: SettingsCfg.always-on-top;
                         toggled(v) => { SettingsCfg.set-always-on-top(v); }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.separator; }
+                HorizontalLayout {
+                    spacing: Theme.space-md;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text { text: "Keep running in the background"; color: Theme.text; font-size: Theme.size-body; }
+                        Text {
+                            text: "Closing the window leaves Task Manager in the notification area, so fan curves, network limits and the game overlay keep working. Exit from its icon's menu.";
+                            color: Theme.text-2;
+                            font-size: Theme.size-caption;
+                            wrap: word-wrap;
+                        }
+                    }
+                    Switch {
+                        checked: SettingsCfg.run-in-background;
+                        toggled(v) => { SettingsCfg.set-run-in-background(v); }
                     }
                 }
                 Rectangle { height: 1px; background: Theme.separator; }

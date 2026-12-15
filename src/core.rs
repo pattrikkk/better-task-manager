@@ -327,6 +327,12 @@ impl Core {
         s.save(&self.settings_path)
     }
 
+    pub fn set_run_in_background(&self, on: bool) -> Result<(), String> {
+        let mut s = lock(&self.settings);
+        s.run_in_background = on;
+        s.save(&self.settings_path)
+    }
+
     /// Save overlay settings and start or stop the FPS counter to match.
     pub fn set_overlay_settings(&self, overlay: OverlaySettings) -> Result<(), String> {
         {

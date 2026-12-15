@@ -14,6 +14,10 @@ mod win;
 slint::include_modules!();
 
 fn main() {
+    // Already running (maybe hidden in the tray)? Show that one instead.
+    if !ui::tray::claim_single_instance() {
+        return;
+    }
     diag::init(core::log_dir());
     let core = core::Core::new(core::config_dir().join("settings.json"), core::resource_dir());
     if let Err(e) = ui::run(core) {

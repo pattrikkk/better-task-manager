@@ -720,11 +720,19 @@ pub fn refresh_settings(ui: &Rc<Ui>) {
     let w = ui.window();
     let g = w.global::<SettingsCfg>();
     g.set_always_on_top(ui.core.settings().always_on_top);
+    g.set_run_in_background(ui.core.settings().run_in_background);
     g.set_admin_text(if crate::win::proc::is_elevated() { "Running as administrator" } else { "Not running as administrator" }.into());
     g.set_version(format!("Task Manager {}", env!("CARGO_PKG_VERSION")).into());
 }
 
 fn wire_settings(ui: &Rc<Ui>) {
+    let u = ui.clone();
+    ui.window().global::<SettingsCfg>().on_set_run_in_background(move |on| {
+        if let Err(e) = u.core.set_run_in_background(on) {
+            u.toast(e, true);
+        }
+        refresh_settings(&u);
+    });
     let u = ui.clone();
     ui.window().global::<SettingsCfg>().on_set_always_on_top(move |on| {
         match u.core.set_always_on_top(on) {

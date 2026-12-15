@@ -396,12 +396,10 @@ export component ProcessesPage inherits Rectangle {
         CheckBox {
             text: "Group by type";
             checked: Procs.grouped;
-            y: (parent.height - self.height) / 2;
             toggled(v) => { Procs.set-grouped(v); }
         }
         TextField {
             width: 280px;
-            y: (parent.height - self.height) / 2;
             placeholder: "Search name, window or PID";
             icon: @image-url("icons/search.svg");
             has-icon: true;

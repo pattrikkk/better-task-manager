@@ -9,6 +9,7 @@ A task manager for Windows 11, written in Rust with a native [Slint](https://sli
 - **Users**, **Details** (every process, flat) and **Services** (start, stop, restart).
 - **Fans & temperatures**: all sensors, plus Auto, Fixed or Curve control for every fan the hardware allows.
 - **Network limits**: per-app download and upload limits.
+- **Runs in the background**: closing the window leaves Task Manager in the notification area (tray), so fan curves, network limits and the overlay keep working. Starting it again shows the window; exit from the tray icon's menu. Can be turned off in Settings.
 - **Game overlay**: FPS, 1% low, frame time and a live frame-time graph, CPU and GPU usage, temperature and clock, VRAM, RAM, network and a clock, drawn over games as a list or a bar. Toggle it with **Ctrl+Shift+O** (configurable).
 - **Looks like your Windows**: follows the light or dark app mode and the accent color from Settings > Personalization, and switches live when you change them. No title bar: just the minimize, maximize and close buttons. Motion is short and subtle, and respects "Animation effects" being off.
 

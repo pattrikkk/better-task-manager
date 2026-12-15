@@ -115,13 +115,11 @@ export component TablePage inherits VerticalLayout {
         title: Table.title;
         subtitle: Table.subtitle;
         if Table.action2 != "": Button {
-            y: (parent.height - self.height) / 2;
             text: Table.action2;
             enabled: Table.action2-enabled;
             clicked => { Table.do-action2(); }
         }
         if Table.action1 != "": Button {
-            y: (parent.height - self.height) / 2;
             text: Table.action1;
             variant: Table.action1-danger ? "danger" : "default";
             enabled: Table.action1-enabled;
@@ -129,7 +127,6 @@ export component TablePage inherits VerticalLayout {
         }
         if Table.has-search: TextField {
             width: 260px;
-            y: (parent.height - self.height) / 2;
             placeholder: Table.search-placeholder;
             icon: @image-url("icons/search.svg");
             has-icon: true;

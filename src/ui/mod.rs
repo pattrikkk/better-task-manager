@@ -9,6 +9,7 @@ mod perf;
 mod processes;
 mod tables;
 mod tools;
+pub mod tray;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -250,6 +251,34 @@ impl Ui {
         shell.set_menu_open(true);
     }
 
+    /// The window's close button (or Alt+F4): hide to the tray when running in
+    /// the background, otherwise exit.
+    pub fn close_window(self: &Rc<Self>) {
+        if self.core.settings().run_in_background {
+            self.close_menu();
+            let _ = self.window().hide();
+        } else {
+            let _ = slint::quit_event_loop();
+        }
+    }
+
+    /// Bring the window back (tray click, or Task Manager started again).
+    pub fn show_window(self: &Rc<Self>) {
+        use slint::winit_030::WinitWindowAccessor;
+        let w = self.window();
+        let was_hidden = !w.window().is_visible();
+        let _ = w.show();
+        if w.window().is_minimized() {
+            w.window().set_minimized(false);
+        }
+        w.window().with_winit_window(|ww| ww.focus_window());
+        if was_hidden {
+            // The window skipped updates while hidden.
+            apply_theme(&w, &win::theme::current());
+            self.refresh_page();
+        }
+    }
+
     pub fn close_menu(&self) {
         if let Some(w) = self.win.upgrade() {
             w.global::<Shell>().set_menu_open(false);
@@ -320,7 +349,10 @@ impl Ui {
         let limited = self.st.borrow().limits.len();
         shell.set_status_limits(if limited > 0 { format!("Limited apps {limited}").into() } else { SharedString::new() });
         self.st.borrow_mut().snap = Some(snap);
-        self.refresh_page();
+        // Hidden in the tray: keep the data, skip the drawing work.
+        if w.window().is_visible() {
+            self.refresh_page();
+        }
     }
 
     fn on_sensors(self: &Rc<Self>, s: crate::core::SensorsPayload) {
@@ -458,9 +490,8 @@ fn wire_shell(ui: &Rc<Ui>) {
             w.global::<Shell>().set_maximized(max);
         }
     });
-    shell.on_close(|| {
-        let _ = slint::quit_event_loop();
-    });
+    let u = ui.clone();
+    shell.on_close(move || u.close_window());
     let weak = ui.win.clone();
     shell.on_start_drag(move || {
         use slint::winit_030::WinitWindowAccessor;
@@ -593,6 +624,24 @@ pub fn run(core: Arc<Core>) -> Result<(), slint::PlatformError> {
         let _ = slint::invoke_from_event_loop(move || with_ui(|ui| ui.on_push(push)));
     });
 
+    // Alt+F4 and the taskbar's Close behave like the window's own close button.
+    let u = ui.clone();
+    w.window().on_close_requested(move || {
+        u.close_window();
+        slint::CloseRequestResponse::KeepWindowShown
+    });
+    tray::start(|action| {
+        let _ = slint::invoke_from_event_loop(move || {
+            with_ui(|ui| match action {
+                tray::Action::Show => ui.show_window(),
+                tray::Action::ToggleOverlay => tools::toggle_overlay(ui),
+                tray::Action::Exit => {
+                    let _ = slint::quit_event_loop();
+                }
+            })
+        });
+    });
+
     w.show()?;
     if core.settings().always_on_top {
         set_always_on_top(&w, true);
@@ -604,7 +653,10 @@ pub fn run(core: Arc<Core>) -> Result<(), slint::PlatformError> {
     }
     // The theme needs the native window, which exists once shown.
     apply_theme(&w, &win::theme::current());
-    slint::run_event_loop()?;
+    // Keeps running with the window hidden; only Exit (or the close button
+    // with background mode off) ends it.
+    slint::run_event_loop_until_quit()?;
+    tray::stop();
     w.hide()?;
 
     core.shutdown();
