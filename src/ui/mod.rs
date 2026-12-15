@@ -10,6 +10,7 @@ mod processes;
 mod tables;
 mod tools;
 pub mod tray;
+mod backplate;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -443,22 +444,24 @@ fn set_dark_title(w: &AppWindow, dark: bool) {
 /// and see-through by `opacity`.
 /// Apply the overlay style once its native window exists. Slint creates it lazily,
 /// so at startup `overlay_style` can run before there is a window to style.
-pub fn ensure_overlay_style(w: &slint::Window, opacity: f32) {
+pub fn ensure_overlay_style(w: &slint::Window, opacity: f32, key: slint::Color) {
     use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, GWL_EXSTYLE, WS_EX_LAYERED};
     let Some(hwnd) = hwnd_of(w) else { return };
     let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
     if ex & WS_EX_LAYERED.0 as isize == 0 {
-        overlay_style(w, opacity);
+        overlay_style(w, opacity, key);
     }
 }
 
-pub fn overlay_style(w: &slint::Window, opacity: f32) {
+/// `key`: pixels of exactly this color are see-through (the background; the
+/// visible background is a separate window behind, see `backplate`).
+pub fn overlay_style(w: &slint::Window, opacity: f32, key: slint::Color) {
     use slint::winit_030::winit::platform::windows::WindowExtWindows;
     use slint::winit_030::WinitWindowAccessor;
     use windows::Win32::Foundation::COLORREF;
     use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, GWL_EXSTYLE, LWA_ALPHA, WS_EX_LAYERED,
+        GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, GWL_EXSTYLE, LWA_ALPHA, LWA_COLORKEY, WS_EX_LAYERED,
         WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
     };
     w.with_winit_window(|ww| ww.set_skip_taskbar(true));
@@ -469,34 +472,10 @@ pub fn overlay_style(w: &slint::Window, opacity: f32) {
         let add = (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE).0 as isize;
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | add);
         let alpha = (opacity.clamp(0.3, 1.0) * 255.0) as u8;
-        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
+        let k = key.red() as u32 | (key.green() as u32) << 8 | (key.blue() as u32) << 16;
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(k), alpha, LWA_ALPHA | LWA_COLORKEY);
         let round = DWMWCP_ROUND;
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const _ as _, std::mem::size_of_val(&round) as u32);
-    }
-}
-
-/// Clip a window to a rounded rectangle (radius in physical px; 0 = square).
-/// Used for the overlay: it is a layered window, which DWM does not round.
-pub fn round_corners(w: &slint::Window, width: i32, height: i32, radius: i32) {
-    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn, HRGN};
-    thread_local! {
-        static LAST: std::cell::Cell<(isize, i32, i32, i32)> = const { std::cell::Cell::new((0, 0, 0, -1)) };
-    }
-    let Some(hwnd) = hwnd_of(w) else { return };
-    let key = (hwnd.0 as isize, width, height, radius);
-    let last = LAST.with(|l| l.get());
-    if last == key {
-        return;
-    }
-    LAST.with(|l| l.set(key));
-    unsafe {
-        if radius <= 0 {
-            SetWindowRgn(hwnd, Some(HRGN::default()), true);
-        } else {
-            // The window owns the region from here on.
-            let rgn = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2);
-            SetWindowRgn(hwnd, Some(rgn), true);
-        }
     }
 }
 
@@ -546,6 +525,20 @@ unsafe extern "system" fn popup_proc(
         WM_NCACTIVATE => LRESULT(1),
         _ => DefSubclassProc(hwnd, msg, wp, lp),
     }
+}
+
+pub fn overlay_background(color: slint::Color, opacity: f32) {
+    backplate::set_look(color, opacity);
+}
+
+pub fn place_overlay_background(w: &slint::Window, x: i32, y: i32, width: i32, height: i32, radius: i32) {
+    if let Some(hwnd) = hwnd_of(w) {
+        backplate::place(hwnd, x, y, width, height, radius);
+    }
+}
+
+pub fn hide_overlay_background() {
+    backplate::hide();
 }
 
 pub fn set_always_on_top(w: &AppWindow, on: bool) {
@@ -765,6 +758,7 @@ pub fn run(core: Arc<Core>) -> Result<(), slint::PlatformError> {
     if let Some(o) = ui.overlay.borrow_mut().take() {
         let _ = o.hide();
     }
+    backplate::hide();
     UI.with(|u| u.borrow_mut().take());
     Ok(())
 }

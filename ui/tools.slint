@@ -154,7 +154,7 @@ component FanCardView inherits Rectangle {
         if card.mode == 1: HorizontalLayout {
             spacing: 12px;
             Text { text: "Speed"; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
-            Slider {
+            fan-sl := Slider {
                 horizontal-stretch: 1;
                 minimum: 0;
                 maximum: 100;
@@ -163,7 +163,7 @@ component FanCardView inherits Rectangle {
                 changed(v) => { Fans.fixed-changed(card.id, v); }
                 released(v) => { Fans.fixed-commit(card.id, v); }
             }
-            Text { text: round(card.fixed) + "%"; color: Theme.text; font-size: Theme.size-body; width: 40px; horizontal-alignment: right; vertical-alignment: center; }
+            Text { text: round(fan-sl.current) + "%"; color: Theme.text; font-size: Theme.size-body; width: 40px; horizontal-alignment: right; vertical-alignment: center; }
         }
         if card.mode == 2: HorizontalLayout {
             spacing: 8px;
@@ -369,9 +369,7 @@ export global OverlayCfg {
     in property <bool> visible;
     in property <int> layout;
     in property <[ColorChoice]> colors;
-    in property <float> width: 220;
     in property <int> spacing: 1;
-    in property <float> radius: 8;
     in property <bool> show-app: true;
     callback toggle-metric(string);
     in property <int> shown;
@@ -383,9 +381,7 @@ export global OverlayCfg {
     // While dragging in the color picker: shown on the overlay, not saved.
     callback preview-color(string, color);
     callback set-layout(int);
-    callback set-width(float);
     callback set-spacing(int);
-    callback set-radius(float);
     callback set-show-app(bool);
     callback set-color(string, string);
     callback pick-color(string, color);
@@ -559,26 +555,7 @@ export component OverlayPage inherits VerticalLayout {
                                             source: @image-url("icons/grip.svg");
                                             width: 16px;
                                             height: 16px;
-                                            tint: grip.has-hover || i == root.drag-from ? Theme.text : Theme.text-3;
-                                        }
-                                        grip := TouchArea {
-                                            enabled: m.on;
-                                            mouse-cursor: m.on ? (i == root.drag-from ? MouseCursor.grabbing : MouseCursor.grab) : MouseCursor.default;
-                                            pointer-event(e) => {
-                                                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
-                                                    root.drag-from = i;
-                                                    root.drag-dy = 0;
-                                                }
-                                                if (e.kind == PointerEventKind.up && root.drag-from == i) {
-                                                    if (root.drag-to != root.drag-from) { OverlayCfg.move-metric-to(m.id, root.drag-to); }
-                                                    root.drag-from = -1;
-                                                    root.drag-dy = 0;
-                                                }
-                                            }
-                                            // The row moves with the pointer, so add the change since the last event.
-                                            moved => {
-                                                if (root.drag-from == i) { root.drag-dy += self.mouse-y - self.pressed-y; }
-                                            }
+                                            tint: i == root.drag-from || (handle-ta.has-hover && floor(handle-ta.mouse-y / root.row-h) == i) ? Theme.text : Theme.text-3;
                                         }
                                     }
                                     CheckBox {
@@ -588,6 +565,37 @@ export component OverlayPage inherits VerticalLayout {
                                         checked: m.on;
                                         toggled => { OverlayCfg.toggle-metric(m.id); }
                                     }
+                                }
+                            }
+                            // One fixed area over the handles: it does not move with the dragged
+                            // row and keeps the pointer until the button is released, even when
+                            // the pointer leaves it.
+                            handle-ta := TouchArea {
+                                x: 0;
+                                y: 0;
+                                width: 28px;
+                                height: OverlayCfg.shown * root.row-h;
+                                z: 20;
+                                property <length> start-y;
+                                mouse-cursor: root.drag-from >= 0 ? MouseCursor.grabbing : MouseCursor.grab;
+                                pointer-event(e) => {
+                                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                                        root.drag-from = clamp(floor(self.mouse-y / root.row-h), 0, OverlayCfg.shown - 1);
+                                        self.start-y = self.mouse-y;
+                                        root.drag-dy = 0;
+                                    } else if (e.kind == PointerEventKind.up && root.drag-from >= 0) {
+                                        if (root.drag-to != root.drag-from) {
+                                            OverlayCfg.move-metric-to(OverlayCfg.metrics[root.drag-from].id, root.drag-to);
+                                        }
+                                        root.drag-from = -1;
+                                        root.drag-dy = 0;
+                                    } else if (e.kind == PointerEventKind.cancel) {
+                                        root.drag-from = -1;
+                                        root.drag-dy = 0;
+                                    }
+                                }
+                                moved => {
+                                    if (root.drag-from >= 0) { root.drag-dy = self.mouse-y - self.start-y; }
                                 }
                             }
                         }
@@ -624,7 +632,7 @@ export component OverlayPage inherits VerticalLayout {
                         HorizontalLayout {
                             spacing: 12px;
                             Text { text: "Size"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
-                            Slider {
+                            scale-sl := Slider {
                                 horizontal-stretch: 1;
                                 minimum: 0.75;
                                 maximum: 1.75;
@@ -632,12 +640,12 @@ export component OverlayPage inherits VerticalLayout {
                                 value: OverlayCfg.scale;
                                 released(v) => { OverlayCfg.set-scale(v); }
                             }
-                            Text { text: round(OverlayCfg.scale * 100) + "%"; width: 44px; color: Theme.text; font-size: Theme.size-body; horizontal-alignment: right; vertical-alignment: center; }
+                            Text { text: round(scale-sl.current * 100) + "%"; width: 44px; color: Theme.text; font-size: Theme.size-body; horizontal-alignment: right; vertical-alignment: center; }
                         }
                         HorizontalLayout {
                             spacing: 12px;
                             Text { text: "Opacity"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
-                            Slider {
+                            opacity-sl := Slider {
                                 horizontal-stretch: 1;
                                 minimum: 0.4;
                                 maximum: 1;
@@ -645,12 +653,12 @@ export component OverlayPage inherits VerticalLayout {
                                 value: OverlayCfg.opacity;
                                 released(v) => { OverlayCfg.set-opacity(v); }
                             }
-                            Text { text: round(OverlayCfg.opacity * 100) + "%"; width: 44px; color: Theme.text; font-size: Theme.size-body; horizontal-alignment: right; vertical-alignment: center; }
+                            Text { text: round(opacity-sl.current * 100) + "%"; width: 44px; color: Theme.text; font-size: Theme.size-body; horizontal-alignment: right; vertical-alignment: center; }
                         }
                         HorizontalLayout {
                             spacing: 12px;
                             Text { text: "Background"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
-                            Slider {
+                            bg-sl := Slider {
                                 horizontal-stretch: 1;
                                 minimum: 0;
                                 maximum: 1;
@@ -658,7 +666,7 @@ export component OverlayPage inherits VerticalLayout {
                                 value: OverlayCfg.bg-opacity;
                                 released(v) => { OverlayCfg.set-bg-opacity(v); }
                             }
-                            Text { text: OverlayCfg.bg-opacity <= 0.001 ? "None" : round(OverlayCfg.bg-opacity * 100) + "%"; width: 44px; color: Theme.text; font-size: Theme.size-body; horizontal-alignment: right; vertical-alignment: center; }
+                            Text { text: bg-sl.current <= 0.001 ? "None" : round(bg-sl.current * 100) + "%"; width: 44px; color: Theme.text; font-size: Theme.size-body; horizontal-alignment: right; vertical-alignment: center; }
                         }
                         HorizontalLayout {
                             spacing: 12px;
@@ -671,19 +679,6 @@ export component OverlayPage inherits VerticalLayout {
                         }
                         HorizontalLayout {
                             spacing: 12px;
-                            Text { text: "Width"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
-                            Slider {
-                                horizontal-stretch: 1;
-                                minimum: 160;
-                                maximum: 360;
-                                step: 10;
-                                value: OverlayCfg.width;
-                                released(v) => { OverlayCfg.set-width(v); }
-                            }
-                            Text { text: round(OverlayCfg.width) + " px"; width: 44px; color: Theme.text; font-size: Theme.size-body; horizontal-alignment: right; vertical-alignment: center; }
-                        }
-                        HorizontalLayout {
-                            spacing: 12px;
                             Text { text: "Line spacing"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
                             Segmented {
                                 options: ["Compact", "Normal", "Roomy"];
@@ -691,19 +686,6 @@ export component OverlayPage inherits VerticalLayout {
                                 selected(i) => { OverlayCfg.set-spacing(i); }
                             }
                             Rectangle { horizontal-stretch: 1; }
-                        }
-                        HorizontalLayout {
-                            spacing: 12px;
-                            Text { text: "Corners"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
-                            Slider {
-                                horizontal-stretch: 1;
-                                minimum: 0;
-                                maximum: 16;
-                                step: 1;
-                                value: OverlayCfg.radius;
-                                released(v) => { OverlayCfg.set-radius(v); }
-                            }
-                            Text { text: round(OverlayCfg.radius) + " px"; width: 44px; color: Theme.text; font-size: Theme.size-body; horizontal-alignment: right; vertical-alignment: center; }
                         }
                         HorizontalLayout {
                             spacing: 12px;
@@ -913,7 +895,8 @@ component OverlayGraph inherits Rectangle {
         Rectangle {
             height: root.plot-h;
             border-radius: 3px * root.s;
-            background: root.value-color.with-alpha(0.06 * root.bg-alpha);
+            // No fill of its own: any non-key pixel here would stay opaque over a
+            // see-through background.
             Path {
                 fit: fill;
                 viewbox-width: 100;
@@ -945,6 +928,8 @@ export component OverlayWindow inherits Window {
     in property <string> graph-label;
     in property <string> graph-max;
     in property <color> bg: #0a0a0c;
+    // Made see-through by Windows; the visible background is another window behind.
+    in property <color> key-color: #0a0a0d;
     // 0 = no background, only the text.
     in property <float> bg-alpha: 1;
     in property <bool> outline;
@@ -960,7 +945,7 @@ export component OverlayWindow inherits Window {
     title: "Task Manager overlay";
     no-frame: true;
     always-on-top: true;
-    background: root.bg.with-alpha(root.bg-alpha);
+    background: root.key-color;
     width: root.horizontal ? row.preferred-width : root.list-width * ui-scale;
     height: root.horizontal ? 50px * ui-scale : col.preferred-height;
 

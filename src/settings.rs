@@ -29,12 +29,8 @@ pub struct OverlaySettings {
     pub accent_color: String,
     /// Temperatures.
     pub warn_color: String,
-    /// List width in px (before scaling).
-    pub width: f32,
     /// compact | normal | roomy
     pub spacing: String,
-    /// Corner radius in px (before scaling).
-    pub corner_radius: f32,
     /// The game's name next to FPS.
     pub show_app: bool,
     /// Background opacity, 0 (none, only the text) to 1.
@@ -52,9 +48,7 @@ impl OverlaySettings {
         self.label_color = d.label_color;
         self.accent_color = d.accent_color;
         self.warn_color = d.warn_color;
-        self.width = d.width;
         self.spacing = d.spacing;
-        self.corner_radius = d.corner_radius;
         self.background_opacity = d.background_opacity;
         self.text_outline = d.text_outline;
         self.opacity = d.opacity;
@@ -77,9 +71,7 @@ impl Default for OverlaySettings {
             label_color: "#a1a1a6".into(),
             accent_color: "#3fb950".into(),
             warn_color: "#fbb315".into(),
-            width: 220.0,
             spacing: "normal".into(),
-            corner_radius: 8.0,
             show_app: true,
             background_opacity: 1.0,
             text_outline: false,

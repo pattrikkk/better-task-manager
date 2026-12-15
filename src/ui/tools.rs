@@ -533,8 +533,6 @@ pub fn refresh_overlay_page(ui: &Rc<Ui>) {
     g.set_spacing(SPACINGS.iter().position(|l| *l == o.spacing).unwrap_or(1) as i32);
     g.set_scale(o.scale);
     g.set_opacity(o.opacity);
-    g.set_width(o.width);
-    g.set_radius(o.corner_radius);
     g.set_show_app(o.show_app);
     g.set_shown(o.metrics.iter().filter(|m| METRICS.iter().any(|(id, _)| id == m)).count() as i32);
     g.set_bg_opacity(o.background_opacity);
@@ -584,6 +582,7 @@ pub fn apply_overlay(ui: &Rc<Ui>, o: &OverlaySettings) {
         if let Some(ow) = ui.overlay.borrow_mut().take() {
             let _ = ow.hide();
         }
+        super::hide_overlay_background();
         return;
     }
     {
@@ -606,7 +605,7 @@ pub fn apply_overlay(ui: &Rc<Ui>, o: &OverlaySettings) {
         if !ow.window().is_visible() {
             let _ = ow.show();
         }
-        super::overlay_style(ow.window(), o.opacity);
+        super::overlay_style(ow.window(), o.opacity, overlay_key(o));
     }
     OVERLAY_TIMER.with(|t| {
         if !t.running() {
@@ -625,16 +624,29 @@ pub fn apply_overlay(ui: &Rc<Ui>, o: &OverlaySettings) {
 }
 
 /// Colors and sizes of the overlay window.
+/// The see-through color of the text window: the background color one step off,
+/// so the text's smoothed edges blend toward the background, not a fringe.
+fn overlay_key(o: &OverlaySettings) -> slint::Color {
+    let bg = color_or(&o.background, &OverlaySettings::default().background);
+    let b = bg.blue();
+    slint::Color::from_rgb_u8(bg.red(), bg.green(), if b < 255 { b + 1 } else { b - 1 })
+}
+
 fn apply_look(ow: &OverlayWindow, o: &OverlaySettings) {
     let d = OverlaySettings::default();
-    ow.set_bg(color_or(&o.background, &d.background));
+    let bg = color_or(&o.background, &d.background);
+    ow.set_bg(bg);
+    ow.set_key_color(overlay_key(o));
+    super::overlay_background(bg, o.opacity.clamp(0.3, 1.0) * o.background_opacity.clamp(0.0, 1.0));
+    if ow.window().is_visible() {
+        super::overlay_style(ow.window(), o.opacity, overlay_key(o));
+    }
     ow.set_bg_alpha(o.background_opacity.clamp(0.0, 1.0));
     ow.set_outline(o.text_outline);
     ow.set_value_color(color_or(&o.value_color, &d.value_color));
     ow.set_label_color(color_or(&o.label_color, &d.label_color));
     ow.set_accent(color_or(&o.accent_color, &d.accent_color));
     ow.set_warn(color_or(&o.warn_color, &d.warn_color));
-    ow.set_list_width(o.width.clamp(120.0, 480.0));
     ow.set_line_h(match o.spacing.as_str() {
         "compact" => 18.0,
         "roomy" => 28.0,
@@ -659,8 +671,9 @@ fn place_overlay(ui: &Ui, ow: &OverlayWindow, o: &OverlaySettings) {
     if ow.window().position() != pos {
         ow.window().set_position(pos);
     }
-    let r = (o.corner_radius.clamp(0.0, 32.0) as f64 * o.scale.clamp(0.5, 2.5) as f64 * m.scale_factor()).round() as i32;
-    super::round_corners(ow.window(), w, h, r);
+    // Fixed 8 px corners (scaled with the overlay).
+    let r = (8.0 * o.scale.clamp(0.5, 2.5) as f64 * m.scale_factor()).round() as i32;
+    super::place_overlay_background(ow.window(), x, y, w, h, r);
 }
 
 /// Frame-time graph: path in a 100×100 box, the scale's top in ms.
@@ -685,7 +698,7 @@ pub fn on_overlay_data(ui: &Rc<Ui>, d: &OverlayPayload) {
     let Some(ow) = ui.overlay.borrow().as_ref().map(|o| o.as_weak()) else { return };
     let Some(ow) = ow.upgrade() else { return };
     let o = ui.core.settings().overlay;
-    super::ensure_overlay_style(ow.window(), o.opacity);
+    super::ensure_overlay_style(ow.window(), o.opacity, overlay_key(&o));
     let lines = overlay_lines(&o.metrics, d, o.show_app);
     // Redraw only what changed: this runs 4× a second.
     let cur = ow.get_lines();
@@ -809,21 +822,9 @@ fn wire_overlay(ui: &Rc<Ui>) {
         }
     });
     let u = ui.clone();
-    g.on_set_width(move |v| {
-        let mut o = u.core.settings().overlay;
-        o.width = v;
-        save_overlay(&u, o);
-    });
-    let u = ui.clone();
     g.on_set_spacing(move |i| {
         let mut o = u.core.settings().overlay;
         o.spacing = SPACINGS[(i.max(0) as usize).min(SPACINGS.len() - 1)].into();
-        save_overlay(&u, o);
-    });
-    let u = ui.clone();
-    g.on_set_radius(move |v| {
-        let mut o = u.core.settings().overlay;
-        o.corner_radius = v;
         save_overlay(&u, o);
     });
     let u = ui.clone();

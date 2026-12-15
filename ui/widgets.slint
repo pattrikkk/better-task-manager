@@ -272,16 +272,20 @@ export component Slider inherits Rectangle {
     in property <float> minimum: 0;
     in property <float> maximum: 1;
     in property <float> step: 0.05;
-    in-out property <float> value;
+    // The saved value; while dragging the slider shows `current` instead.
+    in property <float> value;
+    // What the slider shows right now (follows the pointer while dragging).
+    out property <float> current: ta.pressed ? drag-value : value;
     callback changed(float);
     callback released(float);
+    property <float> drag-value;
     height: 24px;
     min-width: 120px;
     accessible-role: slider;
-    accessible-value: value;
+    accessible-value: current;
     accessible-value-minimum: minimum;
     accessible-value-maximum: maximum;
-    property <float> frac: (value - minimum) / (maximum - minimum);
+    property <float> frac: (current - minimum) / (maximum - minimum);
     Rectangle {
         y: (parent.height - 4px) / 2;
         height: 4px;
@@ -318,14 +322,18 @@ export component Slider inherits Rectangle {
         function set-from(x: length) {
             let f = clamp((x - 8px) / (root.width - 16px), 0, 1);
             let raw = root.minimum + f * (root.maximum - root.minimum);
-            root.value = round(raw / root.step) * root.step;
-            root.changed(root.value);
+            let v = round(raw / root.step) * root.step;
+            if (v != root.drag-value) {
+                root.drag-value = v;
+                root.changed(v);
+            }
         }
         pointer-event(e) => {
             if (e.kind == PointerEventKind.down) {
+                root.drag-value = root.value;
                 self.set-from(self.mouse-x);
             } else if (e.kind == PointerEventKind.up) {
-                root.released(root.value);
+                root.released(root.drag-value);
             }
         }
         moved => {
