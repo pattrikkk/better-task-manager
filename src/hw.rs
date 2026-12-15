@@ -92,6 +92,46 @@ pub fn smooth(current: f32, target: f32) -> f32 {
     }
 }
 
+/// Path of the helper to run. .NET Framework cannot load libraries from paths of
+/// 260 characters or more, so a helper in a deep folder runs from a copy under
+/// %LOCALAPPDATA%\local.taskmanager.app\hwhelper (refreshed when the files change).
+pub fn helper_exe(resources: &std::path::Path) -> PathBuf {
+    let src = resources.join("hwhelper");
+    let exe = src.join("HwHelper.exe");
+    let longest = std::fs::read_dir(&src)
+        .map(|d| d.flatten().map(|e| e.path().as_os_str().len()).max().unwrap_or(0))
+        .unwrap_or(0);
+    if longest < 240 {
+        return exe;
+    }
+    let Some(base) = std::env::var_os("LOCALAPPDATA") else { return exe };
+    let dst = PathBuf::from(base).join("local.taskmanager.app").join("hwhelper");
+    if mirror(&src, &dst).is_ok() {
+        dst.join("HwHelper.exe")
+    } else {
+        exe
+    }
+}
+
+fn mirror(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for e in std::fs::read_dir(src)?.flatten() {
+        let from = e.path();
+        if !from.is_file() {
+            continue;
+        }
+        let to = dst.join(e.file_name());
+        let same = match (std::fs::metadata(&from), std::fs::metadata(&to)) {
+            (Ok(a), Ok(b)) => a.len() == b.len() && a.modified().ok() <= b.modified().ok(),
+            _ => false,
+        };
+        if !same {
+            std::fs::copy(&from, &to)?;
+        }
+    }
+    Ok(())
+}
+
 pub struct HwHelper {
     child: Child,
     stdin: ChildStdin,
@@ -105,22 +145,35 @@ impl HwHelper {
         let mut child = Command::new(exe)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("Could not start the hardware helper: {e}"))?;
         let stdin = child.stdin.take().ok_or("no stdin")?;
         let mut stdout = BufReader::new(child.stdout.take().ok_or("no stdout")?);
+        let mut stderr = child.stderr.take();
         let mut first = String::new();
         stdout.read_line(&mut first).map_err(|e| e.to_string())?;
         if !first.contains("\"ready\"") {
-            let msg = serde_json::from_str::<serde_json::Value>(&first)
+            let reported = serde_json::from_str::<serde_json::Value>(&first)
                 .ok()
-                .and_then(|v| v["error"].as_str().map(String::from))
-                .unwrap_or_else(|| "The hardware helper did not start.".into());
+                .and_then(|v| v["error"].as_str().map(String::from));
             let _ = child.kill();
-            return Err(msg);
+            let _ = child.wait();
+            // A crash before "ready" (for example a missing library) only shows on stderr.
+            let crash = stderr.take().and_then(|mut e| {
+                let mut text = String::new();
+                std::io::Read::read_to_string(&mut e, &mut text).ok()?;
+                text.lines().map(str::trim).find(|l| !l.is_empty()).map(|l| l.trim_start_matches("Unhandled Exception: ").to_string())
+            });
+            return Err(match (reported, crash) {
+                (Some(m), _) => m,
+                (None, Some(c)) => format!("The hardware helper did not start: {c}"),
+                (None, None) => "The hardware helper did not start.".into(),
+            });
         }
+        // Nothing reads stderr while it runs; close our end so a write can never block it.
+        drop(stderr);
         Ok(Self { child, stdin, stdout })
     }
 

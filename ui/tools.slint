@@ -1,4 +1,4 @@
-// Fans, Network limits, Game overlay and Settings pages, plus the overlay
+﻿// Fans, Network limits, Game overlay and Settings pages, plus the overlay
 // window itself.
 
 import { ScrollView } from "std-widgets.slint";
@@ -64,7 +64,7 @@ component CurveEditor inherits Rectangle {
         y: root.height - 16px;
         width: 24px;
         horizontal-alignment: center;
-        text: (20 + i * 20) + "°";
+        text: (20 + i * 20) + "Â°";
         color: Theme.text-3;
         font-size: 10px;
     }
@@ -140,7 +140,7 @@ component FanCardView inherits Rectangle {
                 horizontal-stretch: 1;
                 Text { text: card.name; color: Theme.text; font-size: Theme.size-body; font-weight: 600; overflow: elide; }
                 Text {
-                    text: card.duty + (card.rpm != "" ? " · " + card.rpm : "") + (card.applying ? " · applying…" : "");
+                    text: card.duty + (card.rpm != "" ? " Â· " + card.rpm : "") + (card.applying ? " Â· applyingâ€¦" : "");
                     color: Theme.text-2;
                     font-size: Theme.size-caption;
                 }
@@ -201,7 +201,7 @@ component SensorTable inherits VerticalLayout {
         height: 30px;
         Rectangle { y: 0; height: 1px; background: Theme.separator; }
         HorizontalLayout {
-            Text { text: r.hw + " · "; color: Theme.text-3; font-size: Theme.size-body; vertical-alignment: center; }
+            Text { text: r.hw + " Â· "; color: Theme.text-3; font-size: Theme.size-body; vertical-alignment: center; }
             Text { text: r.label; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
             Text { text: r.value; color: Theme.text; font-size: Theme.size-body; width: 72px; horizontal-alignment: right; vertical-alignment: center; }
             Text { text: r.min; color: Theme.text-3; font-size: Theme.size-body; width: 64px; horizontal-alignment: right; vertical-alignment: center; }
@@ -301,7 +301,7 @@ export component LimitsPage inherits VerticalLayout {
                 Icon { source: @image-url("icons/limit.svg"); width: 40px; height: 40px; tint: Theme.text-3; x: (parent.width - self.width) / 2; }
                 Text { text: "No limits yet."; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; horizontal-alignment: center; }
                 Text {
-                    text: "Right-click any app on the Processes page and choose Limit network speed…";
+                    text: "Right-click any app on the Processes page and choose Limit network speedâ€¦";
                     color: Theme.text-2;
                     font-size: Theme.size-body;
                     horizontal-alignment: center;
@@ -367,7 +367,9 @@ export global OverlayCfg {
     in property <string> hotkey;
     in-out property <bool> recording;
     in property <bool> visible;
+    in property <int> layout;
     callback toggle-metric(string);
+    callback set-layout(int);
     callback set-position(int);
     callback set-scale(float);
     callback set-opacity(float);
@@ -421,6 +423,16 @@ export component OverlayPage inherits VerticalLayout {
                         Text { text: "Look"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; }
                         HorizontalLayout {
                             spacing: 12px;
+                            Text { text: "Layout"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Segmented {
+                                options: ["List", "Bar"];
+                                current: OverlayCfg.layout;
+                                selected(i) => { OverlayCfg.set-layout(i); }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
                             Text { text: "Position"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
                             Dropdown {
                                 horizontal-stretch: 1;
@@ -471,7 +483,7 @@ export component OverlayPage inherits VerticalLayout {
                                     if (!self.has-focus) { OverlayCfg.recording = false; }
                                 }
                                 Button {
-                                    text: OverlayCfg.recording ? "Press keys…" : OverlayCfg.hotkey;
+                                    text: OverlayCfg.recording ? "Press keysâ€¦" : OverlayCfg.hotkey;
                                     variant: OverlayCfg.recording ? "primary" : "default";
                                     clicked => {
                                         OverlayCfg.recording = true;
@@ -548,44 +560,141 @@ export component SettingsPage inherits VerticalLayout {
 
 // ----------------------------------------------------------- overlay window
 
+component OverlayGraph inherits Rectangle {
+    in property <float> s: 1;
+    in property <string> path;
+    in property <string> label;
+    in property <string> max-label;
+    in property <length> plot-h: 40px * root.s;
+    VerticalLayout {
+        spacing: 2px * root.s;
+        HorizontalLayout {
+            Text { text: "FRAME TIME"; color: #a1a1a6; font-size: 10px * root.s; font-weight: 600; }
+            Rectangle { horizontal-stretch: 1; }
+            Text { text: root.label; color: #f5f5f7; font-size: 11px * root.s; font-weight: 600; }
+        }
+        Rectangle {
+            height: root.plot-h;
+            border-radius: 3px * root.s;
+            background: #ffffff0d;
+            Path {
+                fit: fill;
+                viewbox-width: 100;
+                viewbox-height: 100;
+                commands: root.path;
+                stroke: #3fb950;
+                stroke-width: 1.5px * root.s;
+            }
+            Text {
+                x: 4px * root.s;
+                y: 2px * root.s;
+                text: root.max-label;
+                color: #6e6e73;
+                font-size: 9px * root.s;
+            }
+        }
+    }
+}
+
 export component OverlayWindow inherits Window {
     in property <[OverlayLine]> lines;
     in property <float> ui-scale: 1;
+    in property <bool> horizontal;
+    in property <bool> show-graph;
+    in property <string> graph-path;
+    in property <string> graph-label;
+    in property <string> graph-max;
     title: "Task Manager overlay";
     no-frame: true;
     always-on-top: true;
     background: #0a0a0c;
-    width: 210px * ui-scale;
-    height: (16px + 23px * max(1, lines.length)) * ui-scale;
-    VerticalLayout {
-        padding: 8px * root.ui-scale;
-        padding-left: 12px * root.ui-scale;
-        padding-right: 12px * root.ui-scale;
-        for l in root.lines: HorizontalLayout {
-            height: 23px * root.ui-scale;
-            spacing: 8px * root.ui-scale;
-            Text {
-                text: l.key;
-                width: 44px * root.ui-scale;
-                color: #a1a1a6;
-                font-size: 12px * root.ui-scale;
-                font-weight: 600;
-                vertical-alignment: center;
+    width: root.horizontal ? row.preferred-width : 220px * ui-scale;
+    height: root.horizontal ? 50px * ui-scale : col.preferred-height;
+
+    // Vertical list
+    Rectangle {
+        visible: !root.horizontal;
+        col := VerticalLayout {
+            alignment: start;
+            padding: 8px * root.ui-scale;
+            padding-left: 12px * root.ui-scale;
+            padding-right: 12px * root.ui-scale;
+            for l in root.lines: HorizontalLayout {
+                height: 23px * root.ui-scale;
+                spacing: 8px * root.ui-scale;
+                Text {
+                    text: l.key;
+                    width: 44px * root.ui-scale;
+                    color: #a1a1a6;
+                    font-size: 12px * root.ui-scale;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: l.value;
+                    color: l.tone == 1 ? #3fb950 : l.tone == 2 ? #fbb315 : #f5f5f7;
+                    font-size: 15px * root.ui-scale;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: l.extra;
+                    horizontal-stretch: 1;
+                    color: l.tone >= 2 ? #fbb315 : #a1a1a6;
+                    font-size: 12px * root.ui-scale;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
             }
-            Text {
-                text: l.value;
-                color: l.tone == 1 ? #3fb950 : l.tone == 2 ? #fbb315 : #f5f5f7;
-                font-size: 15px * root.ui-scale;
-                font-weight: 700;
-                vertical-alignment: center;
+            if root.show-graph: OverlayGraph {
+                s: root.ui-scale;
+                path: root.graph-path;
+                label: root.graph-label;
+                max-label: root.graph-max;
+                height: 56px * root.ui-scale;
             }
-            Text {
-                text: l.extra;
-                horizontal-stretch: 1;
-                color: l.tone >= 2 ? #fbb315 : #a1a1a6;
-                font-size: 12px * root.ui-scale;
-                vertical-alignment: center;
-                overflow: elide;
+        }
+    }
+
+    // Horizontal bar
+    Rectangle {
+        visible: root.horizontal;
+        row := HorizontalLayout {
+            padding-top: 4px * root.ui-scale;
+            padding-bottom: 4px * root.ui-scale;
+            padding-left: 12px * root.ui-scale;
+            padding-right: 12px * root.ui-scale;
+            spacing: 16px * root.ui-scale;
+            for l in root.lines: HorizontalLayout {
+                spacing: 5px * root.ui-scale;
+                Text {
+                    text: l.key;
+                    color: #a1a1a6;
+                    font-size: 11px * root.ui-scale;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: l.value;
+                    color: l.tone == 1 ? #3fb950 : l.tone == 2 ? #fbb315 : #f5f5f7;
+                    font-size: 14px * root.ui-scale;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                if l.extra != "": Text {
+                    text: l.extra;
+                    color: l.tone >= 2 ? #fbb315 : #a1a1a6;
+                    font-size: 11px * root.ui-scale;
+                    vertical-alignment: center;
+                }
+            }
+            if root.show-graph: OverlayGraph {
+                s: root.ui-scale;
+                width: 140px * root.ui-scale;
+                path: root.graph-path;
+                label: root.graph-label;
+                max-label: root.graph-max;
+                plot-h: 22px * root.ui-scale;
             }
         }
     }

@@ -92,6 +92,17 @@ pub fn local_time_string(epoch_secs: u64) -> String {
     }
 }
 
+/// The current local time in the user's short format, without seconds (e.g. "17:42").
+pub fn local_clock() -> String {
+    use windows::Win32::Globalization::{GetTimeFormatEx, TIME_FORMAT_FLAGS};
+    const TIME_NOSECONDS: u32 = 0x2;
+    let mut time = [0u16; 64];
+    unsafe {
+        let n = GetTimeFormatEx(PCWSTR::null(), TIME_FORMAT_FLAGS(TIME_NOSECONDS), None, PCWSTR::null(), Some(&mut time));
+        String::from_utf16_lossy(&time[..(n.max(1) - 1) as usize])
+    }
+}
+
 /// Windows' "Animation effects" setting (Settings > Accessibility > Visual effects).
 pub fn animations_enabled() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS};

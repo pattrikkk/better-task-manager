@@ -1,4 +1,4 @@
-// Hardware helper for Task Manager: reads sensors and drives fan controls
+﻿// Hardware helper for Task Manager: reads sensors and drives fan controls
 // through LibreHardwareMonitorLib. Talks line-based over stdin/stdout:
 //   poll                   -> one JSON line with every sensor and control
 //   set <controlId> <pct>  -> set a control to a fixed software value
@@ -17,7 +17,10 @@ static class HwHelper
 
     static int Main()
     {
-        Console.OutputEncoding = new UTF8Encoding(false);
+        // Built as a windowless program: there is no console, so setting
+        // Console.OutputEncoding would throw. Write UTF-8 to the stdout pipe directly.
+        Console.SetOut(new System.IO.StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)));
+        Console.SetIn(new System.IO.StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)));
         var computer = new Computer
         {
             IsCpuEnabled = true,

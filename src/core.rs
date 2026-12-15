@@ -46,6 +46,10 @@ pub struct SensorsPayload {
 #[derive(Debug, Clone, Default)]
 pub struct OverlayPayload {
     pub fps: Option<f32>,
+    pub fps_low: Option<f32>,
+    pub frame_ms: Option<f32>,
+    pub frame_times: Vec<f32>,
+    pub cpu_mhz: u64,
     pub fps_app: Option<String>,
     pub fps_error: Option<String>,
     pub cpu: f32,
@@ -335,7 +339,7 @@ impl Core {
     }
 
     pub fn apply_frame_counter(&self, o: &OverlaySettings) {
-        let wants = o.visible && o.metrics.iter().any(|m| m == "fps");
+        let wants = o.visible && o.metrics.iter().any(|m| matches!(m.as_str(), "fps" | "fpsLow" | "frametime" | "frameGraph"));
         let mut frames = lock(&self.frames);
         if !wants {
             frames.take();
@@ -389,24 +393,37 @@ impl Core {
             .expect("failed to start sampler thread");
     }
 
+    /// The overlay's data now, from the latest snapshot (the overlay refreshes
+    /// faster than the sampler so frame times stay live).
+    pub fn overlay_now(&self) -> Option<OverlayPayload> {
+        let s = self.latest()?;
+        self.overlay_payload(&s)
+    }
+
     fn overlay_payload(&self, s: &Snapshot) -> Option<OverlayPayload> {
         if !lock(&self.settings).overlay.visible {
             return None;
         }
-        let fps_by_pid = lock(&self.frames).as_mut().map(|f| f.take());
+        let stats = lock(&self.frames).as_ref().map(|f| f.stats());
         // The game is the foreground window; fall back to the busiest presenter.
-        let (fps, fps_pid) = match (&fps_by_pid, s.foreground_pid) {
-            (Some(m), Some(fg)) if m.contains_key(&fg) => (m.get(&fg).copied(), Some(fg)),
+        let (frames, fps_pid) = match (stats, s.foreground_pid) {
+            (Some(mut m), Some(fg)) if m.contains_key(&fg) => (m.remove(&fg), Some(fg)),
             (Some(m), _) => m
-                .iter()
-                .filter(|(_, v)| **v >= 1.0)
-                .max_by(|a, b| a.1.total_cmp(b.1))
-                .map_or((None, None), |(p, v)| (Some(*v), Some(*p))),
+                .into_iter()
+                .filter(|(_, v)| v.fps >= 1.0)
+                .max_by(|a, b| a.1.fps.total_cmp(&b.1.fps))
+                .map_or((None, None), |(p, v)| (Some(v), Some(p))),
             _ => (None, None),
         };
+        let frames = frames.unwrap_or_default();
+        let fps = (frames.fps > 0.0).then_some(frames.fps);
         let (cpu_temp, gpu_temp) = hw::key_temps(&lock(&self.sensors).hardware);
         Some(OverlayPayload {
             fps,
+            fps_low: frames.low1,
+            frame_ms: frames.frame_ms,
+            frame_times: frames.recent_ms,
+            cpu_mhz: s.cpu.frequency_mhz,
             fps_app: fps_pid.and_then(|p| s.processes.iter().find(|x| x.pid == p)).map(|p| p.name.clone()),
             fps_error: lock(&self.fps_error).clone(),
             cpu: s.cpu.usage,
@@ -423,7 +440,7 @@ impl Core {
 
     fn spawn_hardware(self: &Arc<Self>, sink: Sink) {
         let core = self.clone();
-        let exe = self.resources.join("hwhelper").join("HwHelper.exe");
+        let resources = self.resources.clone();
         thread::Builder::new()
             .name("hardware".into())
             .spawn(move || {
@@ -452,6 +469,7 @@ impl Core {
                             thread::sleep(Duration::from_millis(250));
                             continue;
                         }
+                        let exe = crate::hw::helper_exe(&resources);
                         if !exe.exists() {
                             set_status(&core, "missing", Some(format!("Sensor helper not found at {}", exe.display())));
                             push(&core);

@@ -4,9 +4,9 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use super::{format, icons, perf, Ui};
+use super::{format, icons, Ui};
 use crate::core::{OverlayPayload, SensorsPayload};
 use crate::hw::{FanMode, Hardware, Sensor as HwSensor};
 use crate::settings::OverlaySettings;
@@ -24,16 +24,22 @@ const PRESETS: [(&str, [[f32; 2]; 5]); 3] = [
     ("Performance", [[30.0, 45.0], [45.0, 55.0], [58.0, 70.0], [70.0, 90.0], [80.0, 100.0]]),
 ];
 
-pub const METRICS: [(&str, &str); 8] = [
+pub const METRICS: [(&str, &str); 13] = [
     ("fps", "Frames per second"),
+    ("fpsLow", "1% low FPS"),
+    ("frametime", "Frame time"),
+    ("frameGraph", "Frame time graph"),
     ("cpu", "CPU usage"),
     ("cpuTemp", "CPU temperature"),
+    ("cpuClock", "CPU clock speed"),
     ("gpu", "GPU usage"),
     ("gpuTemp", "GPU temperature"),
     ("vram", "GPU memory"),
     ("ram", "Memory"),
     ("net", "Network"),
+    ("time", "Clock"),
 ];
+const LAYOUTS: [&str; 2] = ["list", "bar"];
 
 const POSITIONS: [&str; 4] = ["topLeft", "topRight", "bottomLeft", "bottomRight"];
 
@@ -122,6 +128,16 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
             text: "Two programs setting the same fans will fight over them. Close FanControl, or set every fan here to Auto.".into(),
             button: SharedString::new(),
             busy: false,
+        });
+    }
+    if status.state == "starting" {
+        banners.push(BannerData {
+            id: "".into(),
+            kind: "info".into(),
+            title: SharedString::new(),
+            text: "Starting the hardware helper…".into(),
+            button: SharedString::new(),
+            busy: true,
         });
     }
     if status.state == "error" || status.state == "missing" {
@@ -461,6 +477,7 @@ pub fn refresh_overlay_page(ui: &Rc<Ui>) {
         METRICS.iter().map(|(id, label)| Toggle { id: (*id).into(), label: (*label).into(), on: o.metrics.iter().any(|m| m == id) }).collect();
     g.set_metrics(ModelRc::new(VecModel::from(metrics)));
     g.set_position(POSITIONS.iter().position(|p| *p == o.position).unwrap_or(1) as i32);
+    g.set_layout(LAYOUTS.iter().position(|l| *l == o.layout).unwrap_or(0) as i32);
     g.set_scale(o.scale);
     g.set_opacity(o.opacity);
     g.set_hotkey(o.hotkey.clone().into());
@@ -481,90 +498,147 @@ pub fn toggle_overlay(ui: &Rc<Ui>) {
     save_overlay(ui, o);
 }
 
+thread_local! {
+    /// Refreshes the overlay 4× a second while it is shown, so frame times stay live.
+    static OVERLAY_TIMER: slint::Timer = slint::Timer::default();
+}
+
 /// Create, place or drop the overlay window. It exists only while shown.
 pub fn apply_overlay(ui: &Rc<Ui>, o: &OverlaySettings) {
     if !o.visible {
+        OVERLAY_TIMER.with(|t| t.stop());
         if let Some(ow) = ui.overlay.borrow_mut().take() {
             let _ = ow.hide();
         }
         return;
     }
-    let mut slot = ui.overlay.borrow_mut();
-    if slot.is_none() {
-        match OverlayWindow::new() {
-            Ok(ow) => *slot = Some(ow),
-            Err(e) => {
-                drop(slot);
-                ui.toast(format!("Could not open the overlay: {e}"), true);
-                return;
+    {
+        let mut slot = ui.overlay.borrow_mut();
+        if slot.is_none() {
+            match OverlayWindow::new() {
+                Ok(ow) => *slot = Some(ow),
+                Err(e) => {
+                    drop(slot);
+                    ui.toast(format!("Could not open the overlay: {e}"), true);
+                    return;
+                }
             }
         }
-    }
-    let ow = slot.as_ref().unwrap();
-    ow.set_ui_scale(o.scale.clamp(0.75, 2.0));
-    let shown_before = ow.window().is_visible();
-    if !shown_before {
-        let _ = ow.show();
+        let ow = slot.as_ref().unwrap();
+        ow.set_ui_scale(o.scale.clamp(0.75, 2.0));
+        ow.set_horizontal(o.layout == "bar");
+        ow.set_show_graph(o.metrics.iter().any(|m| m == "frameGraph"));
+        if !ow.window().is_visible() {
+            let _ = ow.show();
+        }
         super::overlay_style(ow.window(), o.opacity);
-    } else {
-        super::overlay_style(ow.window(), o.opacity);
     }
-    let lines = overlay_line_count(o);
-    place_overlay(ui, ow, o, lines);
+    OVERLAY_TIMER.with(|t| {
+        if !t.running() {
+            t.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(250), || {
+                super::with_ui(|ui| {
+                    if let Some(d) = ui.core.overlay_now() {
+                        on_overlay_data(ui, &d);
+                    }
+                })
+            });
+        }
+    });
+    if let Some(d) = ui.core.overlay_now() {
+        on_overlay_data(ui, &d);
+    }
 }
 
-fn overlay_line_count(o: &OverlaySettings) -> usize {
-    let has = |m: &str| o.metrics.iter().any(|x| x == m);
-    o.metrics.iter().filter(|m| !(m.as_str() == "cpuTemp" && has("cpu")) && !(m.as_str() == "gpuTemp" && has("gpu"))).count().max(1)
-}
-
-fn place_overlay(ui: &Ui, ow: &OverlayWindow, o: &OverlaySettings, lines: usize) {
+/// Put the overlay in its corner of the monitor the main window is on.
+fn place_overlay(ui: &Ui, ow: &OverlayWindow, o: &OverlaySettings) {
     use slint::winit_030::WinitWindowAccessor;
     let main = ui.window();
     let monitor = main.window().with_winit_window(|w| w.current_monitor().or_else(|| w.primary_monitor())).flatten();
     let Some(m) = monitor else { return };
-    let dpi = m.scale_factor();
-    let s = o.scale.clamp(0.75, 2.0) as f64;
-    let w = (210.0 * s * dpi) as i32;
-    let h = ((16.0 + 23.0 * lines as f64) * s * dpi) as i32;
-    let margin = (16.0 * dpi) as i32;
+    let size = ow.window().size();
+    let (w, h) = (size.width as i32, size.height as i32);
+    let margin = (16.0 * m.scale_factor()) as i32;
     let (mx, my) = (m.position().x, m.position().y);
     let (mw, mh) = (m.size().width as i32, m.size().height as i32);
     let x = if o.position.ends_with("Right") { mx + mw - w - margin } else { mx + margin };
     let y = if o.position.starts_with("bottom") { my + mh - h - margin * 3 } else { my + margin };
-    ow.window().set_position(slint::PhysicalPosition::new(x, y));
+    let pos = slint::PhysicalPosition::new(x, y);
+    if ow.window().position() != pos {
+        ow.window().set_position(pos);
+    }
+}
+
+/// Frame-time graph: path in a 100×100 box, the scale's top in ms.
+fn frame_graph(times: &[f32]) -> (String, f32) {
+    let peak = times.iter().copied().fold(0.0f32, f32::max);
+    // Steps that read well for frame times: 60, 30, 20, 10 fps and slower.
+    let top = [16.7f32, 33.3, 50.0, 100.0, 200.0, 500.0].into_iter().find(|t| peak <= *t).unwrap_or(1000.0);
+    if times.len() < 2 {
+        return (String::new(), top);
+    }
+    let last = (times.len() - 1) as f32;
+    let mut path = String::with_capacity(times.len() * 14);
+    for (i, t) in times.iter().enumerate() {
+        let x = i as f32 / last * 100.0;
+        let y = 100.0 - (t / top).clamp(0.0, 1.0) * 100.0;
+        path.push_str(&format!("{}{x:.2} {y:.2} ", if i == 0 { "M " } else { "L " }));
+    }
+    (path, top)
 }
 
 pub fn on_overlay_data(ui: &Rc<Ui>, d: &OverlayPayload) {
     let Some(ow) = ui.overlay.borrow().as_ref().map(|o| o.as_weak()) else { return };
     let Some(ow) = ow.upgrade() else { return };
     let o = ui.core.settings().overlay;
-    let has = |m: &str| o.metrics.iter().any(|x| x == m);
+    let lines = overlay_lines(&o.metrics, d);
+    // Redraw only what changed: this runs 4× a second.
+    let cur = ow.get_lines();
+    let same = cur.row_count() == lines.len() && lines.iter().enumerate().all(|(i, l)| cur.row_data(i).as_ref() == Some(l));
+    if !same {
+        ow.set_lines(ModelRc::new(VecModel::from(lines)));
+    }
+    if o.metrics.iter().any(|m| m == "frameGraph") {
+        let (path, top) = frame_graph(&d.frame_times);
+        ow.set_graph_path(path.into());
+        ow.set_graph_max(format!("{top:.0} ms").into());
+        ow.set_graph_label(d.frame_ms.map(|m| format!("{m:.1} ms")).unwrap_or_else(|| "—".into()).into());
+    }
+    place_overlay(ui, &ow, &o);
+}
+
+fn overlay_lines(metrics: &[String], d: &OverlayPayload) -> Vec<OverlayLine> {
+    let has = |m: &str| metrics.iter().any(|x| x == m);
     let temp = |v: Option<f32>| v.map(format::temp).unwrap_or_else(|| "—".into());
+    let dash = || "—".to_string();
     let mut lines = vec![];
-    for m in &o.metrics {
+    for m in metrics {
         let line = |key: &str, value: String, extra: String, tone: i32| OverlayLine { key: key.into(), value: value.into(), extra: extra.into(), tone };
         let l = match m.as_str() {
             "fps" => line(
                 "FPS",
-                d.fps.map(|f| format!("{}", f.round())).unwrap_or_else(|| "—".into()),
+                d.fps.map(|f| format!("{}", f.round())).unwrap_or_else(dash),
                 if d.fps.is_none() && d.fps_error.is_some() { "needs admin".into() } else { d.fps_app.clone().unwrap_or_default() },
                 1,
             ),
+            "fpsLow" => line("1% LOW", d.fps_low.map(|f| format!("{}", f.round())).unwrap_or_else(dash), String::new(), 0),
+            "frametime" => line("FRAME", d.frame_ms.map(|m| format!("{m:.1}")).unwrap_or_else(dash), "ms".into(), 0),
+            "frameGraph" => continue, // drawn as a graph
             "cpu" => line("CPU", format::pct(d.cpu), if has("cpuTemp") { temp(d.cpu_temp) } else { String::new() }, 3),
             "cpuTemp" if has("cpu") => continue,
             "cpuTemp" => line("CPU", temp(d.cpu_temp), String::new(), 2),
-            "gpu" => line("GPU", d.gpu.map(format::pct).unwrap_or_else(|| "—".into()), if has("gpuTemp") { temp(d.gpu_temp) } else { String::new() }, 3),
+            "cpuClock" => line("CLK", format::ghz(d.cpu_mhz), String::new(), 0),
+            "gpu" => line("GPU", d.gpu.map(format::pct).unwrap_or_else(dash), if has("gpuTemp") { temp(d.gpu_temp) } else { String::new() }, 3),
             "gpuTemp" if has("gpu") => continue,
             "gpuTemp" => line("GPU", temp(d.gpu_temp), String::new(), 2),
-            "vram" => line("VRAM", d.vram_used.map(format::bytes).unwrap_or_else(|| "—".into()), String::new(), 0),
+            "vram" => line("VRAM", d.vram_used.map(format::bytes).unwrap_or_else(dash), String::new(), 0),
             "ram" => line("RAM", format::pct(d.ram), format::bytes(d.ram_used), 0),
             "net" => line("NET", format!("↓ {}", format::bits(d.net_rx)), format!("↑ {}", format::bits(d.net_tx)), 0),
+            "time" => line("TIME", crate::win::local_clock(), String::new(), 0),
             _ => continue,
         };
         lines.push(l);
     }
-    ow.set_lines(ModelRc::new(VecModel::from(lines)));
+    lines
 }
 
 /// Key name for a recorded shortcut, e.g. "O", "5", "F9".
@@ -598,6 +672,12 @@ fn wire_overlay(ui: &Rc<Ui>) {
     g.on_set_position(move |i| {
         let mut o = u.core.settings().overlay;
         o.position = POSITIONS[(i.max(0) as usize).min(3)].into();
+        save_overlay(&u, o);
+    });
+    let u = ui.clone();
+    g.on_set_layout(move |i| {
+        let mut o = u.core.settings().overlay;
+        o.layout = LAYOUTS[(i.max(0) as usize).min(LAYOUTS.len() - 1)].into();
         save_overlay(&u, o);
     });
     let u = ui.clone();

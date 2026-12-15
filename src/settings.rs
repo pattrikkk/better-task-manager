@@ -15,10 +15,12 @@ pub struct OverlaySettings {
     pub hotkey: String,
     /// topLeft | topRight | bottomLeft | bottomRight
     pub position: String,
-    /// fps, cpu, gpu, ram, cpuTemp, gpuTemp, vram, net
+    /// fps, fpsLow, frametime, frameGraph, cpu, cpuTemp, cpuClock, gpu, gpuTemp, vram, ram, net, time
     pub metrics: Vec<String>,
     pub opacity: f32,
     pub scale: f32,
+    /// list | bar
+    pub layout: String,
 }
 
 impl Default for OverlaySettings {
@@ -30,6 +32,7 @@ impl Default for OverlaySettings {
             metrics: ["fps", "cpu", "cpuTemp", "gpu", "gpuTemp", "ram"].map(String::from).to_vec(),
             opacity: 0.85,
             scale: 1.0,
+            layout: "list".into(),
         }
     }
 }
