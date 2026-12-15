@@ -23,7 +23,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Shell::{SHObjectProperties, ShellExecuteW, SHOP_FILEPATH};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW,
+    EnumWindows, GetForegroundWindow, GetWindow, GetWindowLongW, InternalGetWindowText,
     GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, GW_OWNER, SW_SHOWNORMAL, WS_EX_TOOLWINDOW,
 };
 
@@ -196,15 +196,17 @@ unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
     if DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4).is_ok() && cloaked != 0 {
         return true.into();
     }
-    let len = GetWindowTextLengthW(hwnd);
-    if len == 0 {
-        return true.into();
-    }
-    let mut buf = vec![0u16; len as usize + 1];
-    let n = GetWindowTextW(hwnd, &mut buf);
     let mut pid = 0u32;
     GetWindowThreadProcessId(hwnd, Some(&mut pid));
-    if pid != 0 && n > 0 {
+    // Never our own windows: Task Manager lists itself without a title.
+    if pid == 0 || pid == std::process::id() {
+        return true.into();
+    }
+    // InternalGetWindowText reads the stored title without sending WM_GETTEXT,
+    // so a hung app (or a busy UI thread) can never block the sampler.
+    let mut buf = [0u16; 512];
+    let n = InternalGetWindowText(hwnd, &mut buf);
+    if n > 0 {
         scan.titles.entry(pid).or_insert_with(|| String::from_utf16_lossy(&buf[..n as usize]));
     }
     true.into()
@@ -217,6 +219,8 @@ pub fn app_windows() -> HashMap<u32, String> {
     unsafe {
         let _ = EnumWindows(Some(enum_cb), LPARAM(&mut scan as *mut _ as isize));
     }
+    // Our own window is skipped above (reading it could wait on our UI thread).
+    scan.titles.insert(std::process::id(), "Task Manager".into());
     scan.titles
 }
 

@@ -291,20 +291,25 @@ impl Engine {
         // Total CPU comes from our own counters when they work: sysinfo's
         // refresh can take ~0.5 s per call where the legacy Processor counter
         // is broken. Per-process CPU does not depend on it.
+        crate::diag::stage("cpu counters");
         let counters = self.cpu_counters.as_ref().and_then(|c| c.sample()).filter(|c| !c.1.is_empty());
         if counters.is_none() {
             self.sys.refresh_cpu_usage();
         }
+        crate::diag::stage("memory and processes");
         self.sys.refresh_memory();
         self.sys.refresh_processes(ProcessesToUpdate::All, true);
 
+        crate::diag::stage("gpu");
         let gpu = self.gpu.as_mut().and_then(|g| g.sample());
         let gpu_by_pid = gpu.as_ref().map(|g| &g.by_pid);
 
         // Processes
+        crate::diag::stage("app windows");
         let windows = crate::win::proc::app_windows();
         let mut owners = std::mem::take(&mut self.owners);
         let mut live_keys = std::collections::HashSet::new();
+        crate::diag::stage("process rows (owners)");
         let cores = self.sys.cpus().len().max(1) as f32;
         let mut proc_read = 0u64;
         let mut proc_write = 0u64;
@@ -402,6 +407,7 @@ impl Engine {
             ),
         };
 
+        crate::diag::stage("physical disks");
         let physical_disks = self.physical.sample();
         // With working per-drive counters, the totals and active time come from them.
         let (disk_io, disk_active) = if physical_disks.is_empty() {
@@ -422,6 +428,7 @@ impl Engine {
         }
 
         // Network: rates from cumulative adapter counters.
+        crate::diag::stage("network");
         let networks = Networks::new_with_refreshed_list();
         let mut interfaces = Vec::new();
         let mut next_prev = HashMap::new();

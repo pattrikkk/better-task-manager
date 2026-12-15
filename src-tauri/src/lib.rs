@@ -7,7 +7,8 @@
 //!   pushes `taskmgr://sensors`.
 //! The interface only displays data and calls the commands below.
 
-pub mod engine;
+pub mod diag;
+mod engine;
 pub mod fps;
 pub mod hw;
 pub mod netlimit;
@@ -475,13 +476,25 @@ fn spawn_sampler(app: AppHandle, state: Arc<AppState>) {
         .spawn(move || loop {
             let started = Instant::now();
             if !state.paused.load(Ordering::Relaxed) {
-                let snapshot = lock(&state.engine).sample();
-                let names: HashMap<u32, String> =
-                    snapshot.processes.iter().map(|p| (p.pid, p.name.to_ascii_lowercase())).collect();
-                lock(&state.limiter).set_names(names);
-                let _ = app.emit_to("main", SNAPSHOT_EVENT, &snapshot);
-                emit_overlay(&app, &state, &snapshot);
-                *lock(&state.latest) = Some(snapshot);
+                diag::sample_started();
+                // A panic in one sample must not stop sampling for good.
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let snapshot = lock(&state.engine).sample();
+                    diag::stage("limiter names");
+                    let names: HashMap<u32, String> =
+                        snapshot.processes.iter().map(|p| (p.pid, p.name.to_ascii_lowercase())).collect();
+                    lock(&state.limiter).set_names(names);
+                    diag::stage("emit");
+                    let _ = app.emit_to("main", SNAPSHOT_EVENT, &snapshot);
+                    diag::stage("overlay");
+                    emit_overlay(&app, &state, &snapshot);
+                    *lock(&state.latest) = Some(snapshot);
+                }));
+                diag::sample_finished();
+                if result.is_err() {
+                    // The engine may be mid-update: start it over.
+                    *lock(&state.engine) = Engine::new();
+                }
             }
             let interval = Duration::from_millis(state.interval_ms.load(Ordering::Relaxed));
             thread::sleep(interval.saturating_sub(started.elapsed()));
@@ -642,6 +655,7 @@ pub fn run() {
             let config_dir = handle.path().app_config_dir().unwrap_or_else(|_| std::env::temp_dir());
             let settings_path = config_dir.join("settings.json");
             let settings = Settings::load(&settings_path);
+            diag::init(handle.path().app_log_dir().unwrap_or_else(|_| std::env::temp_dir()));
             let resources = resource_dir(&handle);
             let state = Arc::new(AppState {
                 engine: Mutex::new(Engine::new()),
