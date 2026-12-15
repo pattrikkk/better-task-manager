@@ -656,7 +656,15 @@ pub fn run(core: Arc<Core>) -> Result<(), slint::PlatformError> {
     let opaque = || {
         // (The main window's shadow and corners are set once it exists: see set_dark_title.
         // The overlay must not get them, or DWM draws a caption on it.)
-        slint::BackendSelector::new().with_winit_window_attributes_hook(|a| a.with_transparent(false))
+        // The overlay (the only always-on-top window at creation) stays transparent:
+        // its background can be see-through, down to just the text.
+        slint::BackendSelector::new().with_winit_window_attributes_hook(|a| {
+            if a.window_level == slint::winit_030::winit::window::WindowLevel::AlwaysOnTop {
+                a
+            } else {
+                a.with_transparent(false)
+            }
+        })
     };
     if std::env::var_os("SLINT_BACKEND").is_none() {
         let picked = opaque().backend_name("winit".into()).renderer_name("skia-software".into()).select();

@@ -1,6 +1,6 @@
 [package]
 name = "task-manager"
-version = "0.3.5"
+version = "0.3.6"
 description = "A Windows task manager"
 edition = "2021"
 
@@ -65,3 +65,12 @@ lto = true
 opt-level = "s"
 strip = true
 # Unwinding stays on: the sampler recovers from a panic instead of stopping.
+
+# Quick optimized builds for trying changes: no whole-program optimization, parallel
+# and incremental codegen. Release zips still use [profile.release].
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false

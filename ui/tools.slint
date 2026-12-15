@@ -374,7 +374,14 @@ export global OverlayCfg {
     in property <float> radius: 8;
     in property <bool> show-app: true;
     callback toggle-metric(string);
-    callback move-metric(string, int);
+    in property <int> shown;
+    in property <float> bg-opacity: 1;
+    in property <bool> outline;
+    callback move-metric-to(string, int);
+    callback set-bg-opacity(float);
+    callback set-outline(bool);
+    // While dragging in the color picker: shown on the overlay, not saved.
+    callback preview-color(string, color);
     callback set-layout(int);
     callback set-width(float);
     callback set-spacing(int);
@@ -391,7 +398,108 @@ export global OverlayCfg {
     callback toggle-visible();
 }
 
+// Saturation/brightness square, hue strip and a preview. `changed` fires while
+// dragging, `committed` when the mouse is released.
+component ColorPicker inherits HorizontalLayout {
+    in property <color> initial;
+    callback changed(color);
+    callback committed(color);
+    callback done();
+    property <float> h;
+    property <float> s;
+    property <float> v;
+    property <color> current: Colors.hsv(root.h, root.s, root.v);
+    init => {
+        root.h = root.initial.to-hsv().hue;
+        root.s = root.initial.to-hsv().saturation;
+        root.v = root.initial.to-hsv().value;
+    }
+    function pick-sv(x: length, y: length, w: length, hh: length) {
+        root.s = clamp(x / w, 0, 1);
+        root.v = 1 - clamp(y / hh, 0, 1);
+        root.changed(root.current);
+    }
+    function pick-h(y: length, hh: length) {
+        root.h = clamp(y / hh, 0, 1) * 359.9;
+        root.changed(root.current);
+    }
+    spacing: 12px;
+    height: 150px;
+    alignment: start;
+    Rectangle {
+        width: 240px;
+        border-radius: 6px;
+        clip: true;
+        background: @linear-gradient(90deg, #ffffff 0%, Colors.hsv(root.h, 1, 1) 100%);
+        Rectangle { background: @linear-gradient(180deg, #00000000 0%, #000000 100%); }
+        Rectangle {
+            x: root.s * parent.width - 8px;
+            y: (1 - root.v) * parent.height - 8px;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            border-width: 2px;
+            border-color: #ffffff;
+            background: root.current;
+            drop-shadow-blur: 3px;
+            drop-shadow-color: #00000080;
+        }
+        sv-ta := TouchArea {
+            mouse-cursor: crosshair;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) { root.pick-sv(self.mouse-x, self.mouse-y, self.width, self.height); }
+                if (e.kind == PointerEventKind.up) { root.committed(root.current); }
+            }
+            moved => { root.pick-sv(self.mouse-x, self.mouse-y, self.width, self.height); }
+        }
+    }
+    Rectangle {
+        width: 18px;
+        border-radius: 4px;
+        background: @linear-gradient(180deg, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%);
+        Rectangle {
+            x: -2px;
+            width: parent.width + 4px;
+            y: root.h / 360 * parent.height - 3px;
+            height: 6px;
+            border-radius: 3px;
+            border-width: 2px;
+            border-color: #ffffff;
+            drop-shadow-blur: 3px;
+            drop-shadow-color: #00000080;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) { root.pick-h(self.mouse-y, self.height); }
+                if (e.kind == PointerEventKind.up) { root.committed(root.current); }
+            }
+            moved => { root.pick-h(self.mouse-y, self.height); }
+        }
+    }
+    VerticalLayout {
+        spacing: 8px;
+        alignment: start;
+        Rectangle {
+            width: 64px;
+            height: 64px;
+            border-radius: 6px;
+            background: root.current;
+            border-width: 1px;
+            border-color: Theme.separator-strong;
+        }
+        Button { text: "Done"; clicked => { root.done(); } }
+    }
+}
+
 export component OverlayPage inherits VerticalLayout {
+    // Drag to reorder the shown items.
+    property <length> row-h: 30px;
+    property <int> drag-from: -1;
+    property <length> drag-dy: 0;
+    property <int> drag-to: root.drag-from < 0 ? -1 : max(0, min(OverlayCfg.shown - 1, root.drag-from + round(root.drag-dy / root.row-h)));
+    // Color whose picker is open ("" = none).
+    property <string> picking;
     PageHeader {
         title: "Game overlay";
         Button {
@@ -419,33 +527,68 @@ export component OverlayPage inherits VerticalLayout {
                         Text { text: "Show"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; }
                         Rectangle { height: 6px; }
                         Text {
-                            text: "Shown items come first, in the overlay's order. Use the arrows to move them.";
+                            text: "Shown items come first, in the overlay's order. Drag them by the handle to reorder.";
                             color: Theme.text-2;
                             font-size: Theme.size-caption;
                             wrap: word-wrap;
                         }
                         Rectangle { height: 4px; }
-                        for m[i] in OverlayCfg.metrics: HorizontalLayout {
-                            spacing: 2px;
-                            height: 30px;
-                            CheckBox {
-                                horizontal-stretch: 1;
-                                y: (parent.height - self.height) / 2;
-                                text: m.label;
-                                checked: m.on;
-                                toggled => { OverlayCfg.toggle-metric(m.id); }
-                            }
-                            if m.on: IconButton {
-                                icon: @image-url("icons/chevron-up.svg");
-                                tooltip: "Move up";
-                                opacity: i > 0 ? 1 : 0.3;
-                                clicked => { OverlayCfg.move-metric(m.id, -1); }
-                            }
-                            if m.on: IconButton {
-                                icon: @image-url("icons/chevron-down.svg");
-                                tooltip: "Move down";
-                                opacity: i + 1 < OverlayCfg.metrics.length && OverlayCfg.metrics[i + 1].on ? 1 : 0.3;
-                                clicked => { OverlayCfg.move-metric(m.id, 1); }
+                        Rectangle {
+                            height: OverlayCfg.metrics.length * root.row-h;
+                            for m[i] in OverlayCfg.metrics: Rectangle {
+                                x: 0;
+                                width: parent.width;
+                                height: root.row-h;
+                                z: i == root.drag-from ? 10 : 0;
+                                y: i == root.drag-from ? clamp(i * root.row-h + root.drag-dy, 0, (OverlayCfg.shown - 1) * root.row-h)
+                                    : root.drag-from >= 0 && root.drag-from < i && i <= root.drag-to ? (i - 1) * root.row-h
+                                    : root.drag-from >= 0 && root.drag-to <= i && i < root.drag-from ? (i + 1) * root.row-h
+                                    : i * root.row-h;
+                                animate y { duration: i == root.drag-from ? 0ms : 120ms; easing: ease-out; }
+                                Rectangle {
+                                    border-radius: Theme.radius-sm;
+                                    background: i == root.drag-from ? Theme.surface-2 : transparent;
+                                    drop-shadow-blur: i == root.drag-from ? 10px : 0;
+                                    drop-shadow-color: Theme.shadow;
+                                }
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    Rectangle {
+                                        width: 24px;
+                                        if m.on: Icon {
+                                            source: @image-url("icons/grip.svg");
+                                            width: 16px;
+                                            height: 16px;
+                                            tint: grip.has-hover || i == root.drag-from ? Theme.text : Theme.text-3;
+                                        }
+                                        grip := TouchArea {
+                                            enabled: m.on;
+                                            mouse-cursor: m.on ? (i == root.drag-from ? MouseCursor.grabbing : MouseCursor.grab) : MouseCursor.default;
+                                            pointer-event(e) => {
+                                                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                                                    root.drag-from = i;
+                                                    root.drag-dy = 0;
+                                                }
+                                                if (e.kind == PointerEventKind.up && root.drag-from == i) {
+                                                    if (root.drag-to != root.drag-from) { OverlayCfg.move-metric-to(m.id, root.drag-to); }
+                                                    root.drag-from = -1;
+                                                    root.drag-dy = 0;
+                                                }
+                                            }
+                                            // The row moves with the pointer, so add the change since the last event.
+                                            moved => {
+                                                if (root.drag-from == i) { root.drag-dy += self.mouse-y - self.pressed-y; }
+                                            }
+                                        }
+                                    }
+                                    CheckBox {
+                                        horizontal-stretch: 1;
+                                        y: (parent.height - self.height) / 2;
+                                        text: m.label;
+                                        checked: m.on;
+                                        toggled => { OverlayCfg.toggle-metric(m.id); }
+                                    }
+                                }
                             }
                         }
                     }
@@ -503,6 +646,28 @@ export component OverlayPage inherits VerticalLayout {
                                 released(v) => { OverlayCfg.set-opacity(v); }
                             }
                             Text { text: round(OverlayCfg.opacity * 100) + "%"; width: 44px; color: Theme.text; font-size: Theme.size-body; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text { text: "Background"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Slider {
+                                horizontal-stretch: 1;
+                                minimum: 0;
+                                maximum: 1;
+                                step: 0.05;
+                                value: OverlayCfg.bg-opacity;
+                                released(v) => { OverlayCfg.set-bg-opacity(v); }
+                            }
+                            Text { text: OverlayCfg.bg-opacity <= 0.001 ? "None" : round(OverlayCfg.bg-opacity * 100) + "%"; width: 44px; color: Theme.text; font-size: Theme.size-body; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text { text: "Text outline"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Text { text: "Dark edge around the text, for a see-through background"; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                            Switch {
+                                checked: OverlayCfg.outline;
+                                toggled(v) => { OverlayCfg.set-outline(v); }
+                            }
                         }
                         HorizontalLayout {
                             spacing: 12px;
@@ -586,41 +751,58 @@ export component OverlayPage inherits VerticalLayout {
                         Text { text: "Colors"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
                         Button { text: "Reset look"; clicked => { OverlayCfg.reset-look(); } }
                     }
-                    for c in OverlayCfg.colors: HorizontalLayout {
-                        spacing: 12px;
-                        height: 32px;
-                        Text { text: c.label; width: 120px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                    for c in OverlayCfg.colors: VerticalLayout {
+                        spacing: 10px;
                         HorizontalLayout {
-                            spacing: 8px;
-                            for sw in c.swatches: Rectangle {
-                                width: 24px;
-                                height: 24px;
+                            spacing: 12px;
+                            height: 32px;
+                            Text { text: c.label; width: 120px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                for sw in c.swatches: Rectangle {
+                                    width: 24px;
+                                    height: 24px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 12px;
+                                    background: sw;
+                                    border-width: sw == c.current ? 2px : 1px;
+                                    border-color: sw == c.current ? Theme.accent : Theme.separator-strong;
+                                    TouchArea { mouse-cursor: pointer; clicked => { OverlayCfg.pick-color(c.id, sw); } }
+                                }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                            // Opens the color picker.
+                            Rectangle {
+                                width: 32px;
+                                height: 26px;
                                 y: (parent.height - self.height) / 2;
-                                border-radius: 12px;
-                                background: sw;
-                                border-width: sw == c.current ? 2px : 1px;
-                                border-color: sw == c.current ? Theme.accent : Theme.separator-strong;
-                                TouchArea { mouse-cursor: pointer; clicked => { OverlayCfg.pick-color(c.id, sw); } }
+                                border-radius: 4px;
+                                background: c.current;
+                                border-width: root.picking == c.id ? 2px : 1px;
+                                border-color: root.picking == c.id ? Theme.accent : pick-ta.has-hover ? Theme.text-2 : Theme.separator-strong;
+                                pick-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.picking = root.picking == c.id ? "" : c.id; }
+                                }
+                            }
+                            TextField {
+                                width: 110px;
+                                text: c.hex;
+                                placeholder: "#rrggbb";
+                                accepted(t) => { OverlayCfg.set-color(c.id, t); }
                             }
                         }
-                        Rectangle { horizontal-stretch: 1; }
-                        Rectangle {
-                            width: 24px;
-                            height: 24px;
-                            y: (parent.height - self.height) / 2;
-                            border-radius: 4px;
-                            background: c.current;
-                            border-width: 1px;
-                            border-color: Theme.separator-strong;
-                        }
-                        TextField {
-                            width: 110px;
-                            text: c.hex;
-                            placeholder: "#rrggbb";
-                            accepted(t) => { OverlayCfg.set-color(c.id, t); }
+                        if root.picking == c.id: HorizontalLayout {
+                            padding-left: 132px;
+                            ColorPicker {
+                                initial: c.current;
+                                changed(col) => { OverlayCfg.preview-color(c.id, col); }
+                                committed(col) => { OverlayCfg.pick-color(c.id, col); }
+                                done => { root.picking = ""; }
+                            }
                         }
                     }
-                    Text { text: "Type a color as #rrggbb and press Enter."; color: Theme.text-3; font-size: Theme.size-caption; }
+                    Text { text: "Click the color square for a picker, or type #rrggbb and press Enter."; color: Theme.text-3; font-size: Theme.size-caption; }
                 }
             }
             Note { text: "The overlay works over games in windowed or borderless mode. Exclusive fullscreen games draw over every other window, so switch them to borderless. FPS is counted for DirectX games (9 to 12) and needs administrator rights."; }
@@ -718,17 +900,20 @@ component OverlayGraph inherits Rectangle {
     in property <color> line-color;
     in property <color> label-color;
     in property <color> value-color;
+    in property <brush> stroke-color: transparent;
+    in property <length> stroke-w: 0;
+    in property <float> bg-alpha: 1;
     VerticalLayout {
         spacing: 2px * root.s;
         HorizontalLayout {
-            Text { text: "FRAME TIME"; color: root.label-color; font-size: 10px * root.s; font-weight: 600; }
+            Text { stroke: root.stroke-color; stroke-width: root.stroke-w; stroke-style: outside; text: "FRAME TIME"; color: root.label-color; font-size: 10px * root.s; font-weight: 600; }
             Rectangle { horizontal-stretch: 1; }
-            Text { text: root.label; color: root.value-color; font-size: 11px * root.s; font-weight: 600; }
+            Text { stroke: root.stroke-color; stroke-width: root.stroke-w; stroke-style: outside; text: root.label; color: root.value-color; font-size: 11px * root.s; font-weight: 600; }
         }
         Rectangle {
             height: root.plot-h;
             border-radius: 3px * root.s;
-            background: root.value-color.with-alpha(0.06);
+            background: root.value-color.with-alpha(0.06 * root.bg-alpha);
             Path {
                 fit: fill;
                 viewbox-width: 100;
@@ -738,6 +923,9 @@ component OverlayGraph inherits Rectangle {
                 stroke-width: 1.5px * root.s;
             }
             Text {
+                stroke: root.stroke-color;
+                stroke-width: root.stroke-w;
+                stroke-style: outside;
                 x: 4px * root.s;
                 y: 2px * root.s;
                 text: root.max-label;
@@ -757,6 +945,11 @@ export component OverlayWindow inherits Window {
     in property <string> graph-label;
     in property <string> graph-max;
     in property <color> bg: #0a0a0c;
+    // 0 = no background, only the text.
+    in property <float> bg-alpha: 1;
+    in property <bool> outline;
+    property <brush> stroke-color: root.outline ? #000000d8 : transparent;
+    property <length> stroke-w: root.outline ? 1.6px * root.ui-scale : 0;
     in property <color> value-color: #f5f5f7;
     in property <color> label-color: #a1a1a6;
     in property <color> accent: #3fb950;
@@ -767,7 +960,7 @@ export component OverlayWindow inherits Window {
     title: "Task Manager overlay";
     no-frame: true;
     always-on-top: true;
-    background: root.bg;
+    background: root.bg.with-alpha(root.bg-alpha);
     width: root.horizontal ? row.preferred-width : root.list-width * ui-scale;
     height: root.horizontal ? 50px * ui-scale : col.preferred-height;
 
@@ -783,6 +976,9 @@ export component OverlayWindow inherits Window {
                 height: root.line-h * root.ui-scale;
                 spacing: 8px * root.ui-scale;
                 Text {
+                    stroke: root.stroke-color;
+                    stroke-width: root.stroke-w;
+                    stroke-style: outside;
                     text: l.key;
                     width: 48px * root.ui-scale;
                     color: root.label-color;
@@ -791,6 +987,9 @@ export component OverlayWindow inherits Window {
                     vertical-alignment: center;
                 }
                 Text {
+                    stroke: root.stroke-color;
+                    stroke-width: root.stroke-w;
+                    stroke-style: outside;
                     text: l.value;
                     color: l.tone == 1 ? root.accent : l.tone == 2 ? root.warn : root.value-color;
                     font-size: 15px * root.ui-scale;
@@ -798,6 +997,9 @@ export component OverlayWindow inherits Window {
                     vertical-alignment: center;
                 }
                 Text {
+                    stroke: root.stroke-color;
+                    stroke-width: root.stroke-w;
+                    stroke-style: outside;
                     text: l.extra;
                     horizontal-stretch: 1;
                     color: l.tone >= 2 ? root.warn : root.label-color;
@@ -814,6 +1016,9 @@ export component OverlayWindow inherits Window {
                 line-color: root.accent;
                 label-color: root.label-color;
                 value-color: root.value-color;
+                stroke-color: root.stroke-color;
+                stroke-w: root.stroke-w;
+                bg-alpha: root.bg-alpha;
                 height: 56px * root.ui-scale;
             }
         }
@@ -831,6 +1036,9 @@ export component OverlayWindow inherits Window {
             for l in root.lines: HorizontalLayout {
                 spacing: 5px * root.ui-scale;
                 Text {
+                    stroke: root.stroke-color;
+                    stroke-width: root.stroke-w;
+                    stroke-style: outside;
                     text: l.key;
                     color: root.label-color;
                     font-size: 11px * root.ui-scale;
@@ -838,6 +1046,9 @@ export component OverlayWindow inherits Window {
                     vertical-alignment: center;
                 }
                 Text {
+                    stroke: root.stroke-color;
+                    stroke-width: root.stroke-w;
+                    stroke-style: outside;
                     text: l.value;
                     color: l.tone == 1 ? root.accent : l.tone == 2 ? root.warn : root.value-color;
                     font-size: 14px * root.ui-scale;
@@ -845,6 +1056,9 @@ export component OverlayWindow inherits Window {
                     vertical-alignment: center;
                 }
                 if l.extra != "": Text {
+                    stroke: root.stroke-color;
+                    stroke-width: root.stroke-w;
+                    stroke-style: outside;
                     text: l.extra;
                     color: l.tone >= 2 ? root.warn : root.label-color;
                     font-size: 11px * root.ui-scale;
@@ -860,6 +1074,9 @@ export component OverlayWindow inherits Window {
                 line-color: root.accent;
                 label-color: root.label-color;
                 value-color: root.value-color;
+                stroke-color: root.stroke-color;
+                stroke-w: root.stroke-w;
+                bg-alpha: root.bg-alpha;
                 plot-h: 22px * root.ui-scale;
             }
         }

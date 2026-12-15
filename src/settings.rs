@@ -37,6 +37,10 @@ pub struct OverlaySettings {
     pub corner_radius: f32,
     /// The game's name next to FPS.
     pub show_app: bool,
+    /// Background opacity, 0 (none, only the text) to 1.
+    pub background_opacity: f32,
+    /// Dark outline around the text (for a see-through background).
+    pub text_outline: bool,
 }
 
 impl OverlaySettings {
@@ -51,6 +55,8 @@ impl OverlaySettings {
         self.width = d.width;
         self.spacing = d.spacing;
         self.corner_radius = d.corner_radius;
+        self.background_opacity = d.background_opacity;
+        self.text_outline = d.text_outline;
         self.opacity = d.opacity;
         self.scale = d.scale;
     }
@@ -75,6 +81,8 @@ impl Default for OverlaySettings {
             spacing: "normal".into(),
             corner_radius: 8.0,
             show_app: true,
+            background_opacity: 1.0,
+            text_outline: false,
         }
     }
 }

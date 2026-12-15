@@ -536,6 +536,9 @@ pub fn refresh_overlay_page(ui: &Rc<Ui>) {
     g.set_width(o.width);
     g.set_radius(o.corner_radius);
     g.set_show_app(o.show_app);
+    g.set_shown(o.metrics.iter().filter(|m| METRICS.iter().any(|(id, _)| id == m)).count() as i32);
+    g.set_bg_opacity(o.background_opacity);
+    g.set_outline(o.text_outline);
     g.set_hotkey(o.hotkey.clone().into());
     g.set_visible(o.visible);
     let mut copy = o.clone();
@@ -598,20 +601,7 @@ pub fn apply_overlay(ui: &Rc<Ui>, o: &OverlaySettings) {
         let ow = slot.as_ref().unwrap();
         ow.set_ui_scale(o.scale.clamp(0.5, 2.5));
         ow.set_horizontal(o.layout == "bar");
-        let d = OverlaySettings::default();
-        let bg = color_or(&o.background, &d.background);
-        ow.set_bg(bg);
-
-        ow.set_value_color(color_or(&o.value_color, &d.value_color));
-        ow.set_label_color(color_or(&o.label_color, &d.label_color));
-        ow.set_accent(color_or(&o.accent_color, &d.accent_color));
-        ow.set_warn(color_or(&o.warn_color, &d.warn_color));
-        ow.set_list_width(o.width.clamp(120.0, 480.0));
-        ow.set_line_h(match o.spacing.as_str() {
-            "compact" => 18.0,
-            "roomy" => 28.0,
-            _ => 22.0,
-        });
+        apply_look(ow, o);
         ow.set_show_graph(o.metrics.iter().any(|m| m == "frameGraph"));
         if !ow.window().is_visible() {
             let _ = ow.show();
@@ -632,6 +622,24 @@ pub fn apply_overlay(ui: &Rc<Ui>, o: &OverlaySettings) {
     if let Some(d) = ui.core.overlay_now() {
         on_overlay_data(ui, &d);
     }
+}
+
+/// Colors and sizes of the overlay window.
+fn apply_look(ow: &OverlayWindow, o: &OverlaySettings) {
+    let d = OverlaySettings::default();
+    ow.set_bg(color_or(&o.background, &d.background));
+    ow.set_bg_alpha(o.background_opacity.clamp(0.0, 1.0));
+    ow.set_outline(o.text_outline);
+    ow.set_value_color(color_or(&o.value_color, &d.value_color));
+    ow.set_label_color(color_or(&o.label_color, &d.label_color));
+    ow.set_accent(color_or(&o.accent_color, &d.accent_color));
+    ow.set_warn(color_or(&o.warn_color, &d.warn_color));
+    ow.set_list_width(o.width.clamp(120.0, 480.0));
+    ow.set_line_h(match o.spacing.as_str() {
+        "compact" => 18.0,
+        "roomy" => 28.0,
+        _ => 22.0,
+    });
 }
 
 /// Put the overlay in its corner of the monitor the main window is on.
@@ -769,15 +777,36 @@ fn wire_overlay(ui: &Rc<Ui>) {
         save_overlay(&u, o);
     });
     let u = ui.clone();
-    g.on_move_metric(move |id, delta| {
+    g.on_move_metric_to(move |id, to| {
         let mut o = u.core.settings().overlay;
-        let Some(i) = o.metrics.iter().position(|m| m == id.as_str()) else { return };
-        let j = i as i64 + delta as i64;
-        if j < 0 || j >= o.metrics.len() as i64 {
-            return;
-        }
-        o.metrics.swap(i, j as usize);
+        o.metrics.retain(|m| METRICS.iter().any(|(k, _)| k == m));
+        let Some(from) = o.metrics.iter().position(|m| m == id.as_str()) else { return };
+        let item = o.metrics.remove(from);
+        let to = (to.max(0) as usize).min(o.metrics.len());
+        o.metrics.insert(to, item);
         save_overlay(&u, o);
+    });
+    let u = ui.clone();
+    g.on_set_bg_opacity(move |v| {
+        let mut o = u.core.settings().overlay;
+        o.background_opacity = v;
+        save_overlay(&u, o);
+    });
+    let u = ui.clone();
+    g.on_set_outline(move |v| {
+        let mut o = u.core.settings().overlay;
+        o.text_outline = v;
+        save_overlay(&u, o);
+    });
+    let u = ui.clone();
+    g.on_preview_color(move |id, c| {
+        let mut o = u.core.settings().overlay;
+        if let Some(slot) = color_slot(&mut o, &id) {
+            *slot = to_hex(c);
+        }
+        if let Some(ow) = u.overlay.borrow().as_ref() {
+            apply_look(ow, &o);
+        }
     });
     let u = ui.clone();
     g.on_set_width(move |v| {

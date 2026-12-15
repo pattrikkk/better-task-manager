@@ -10,7 +10,7 @@ A task manager for Windows 11, written in Rust with a native [Slint](https://sli
 - **Fans & temperatures**: all sensors, plus Auto, Fixed or Curve control for every fan the hardware allows.
 - **Network limits**: per-app download and upload limits.
 - **Runs in the background**: closing the window leaves Task Manager in the notification area (tray), so fan curves, network limits and the overlay keep working. Starting it again shows the window; exit from the tray icon's menu. Can be turned off in Settings.
-- **Game overlay**: FPS, 1% low, frame time and a live frame-time graph, CPU and GPU usage, temperature and clock, VRAM, RAM, network and a clock, drawn over games as a list or a bar. You choose the order of the items, their colors (background, values, labels, FPS and graph, temperatures), size, width, line spacing, corner radius and opacity. Toggle it with **Ctrl+Shift+O** (configurable).
+- **Game overlay**: FPS, 1% low, frame time and a live frame-time graph, CPU and GPU usage, temperature and clock, VRAM, RAM, network and a clock, drawn over games as a list or a bar. Drag the items into any order; pick colors (background, values, labels, FPS and graph, temperatures) from presets, a color picker or #rrggbb; set size, width, line spacing, corner radius and opacity, or drop the background entirely and keep only the text with an outline. Toggle it with **Ctrl+Shift+O** (configurable).
 - **Looks like your Windows**: follows the light or dark app mode and the accent color from Settings > Personalization, and switches live when you change them. No title bar: just the minimize, maximize and close buttons. Motion is short and subtle, and respects "Animation effects" being off.
 
 ## Architecture
@@ -106,3 +106,7 @@ Measured on an i5-10400F with about 260 processes, release build, window open on
 | HwHelper.exe (sensors) | about 14 MB | |
 
 One full sample takes about 20 ms. Run `cargo test --release sample_cost -- --ignored --nocapture` with `TM_NO_ADMIN=1` set to time each part.
+
+## Building
+
+`cargo build --release` makes the optimized build used for the zip (`scripts/package.ps1`); it optimizes the whole program at once (LTO), so it takes several minutes. For trying changes use `cargo build --profile fast`: same optimizations without LTO, incremental, much quicker after the first build.
