@@ -69,6 +69,8 @@ component CurveEditor inherits Rectangle {
         font-size: 10px;
     }
     Path {
+        // Stretch to the plot: the default (contain) keeps the aspect ratio and squeezes the chart.
+        fit: fill;
         x: pl;
         y: pt;
         width: pw;

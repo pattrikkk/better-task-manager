@@ -391,6 +391,13 @@ fn set_dark_title(w: &AppWindow, dark: bool) {
     use windows::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
     };
+    use slint::winit_030::winit::platform::windows::{CornerPreference, WindowExtWindows};
+    use slint::winit_030::WinitWindowAccessor;
+    // A frameless window only gets rounded corners (and a shadow) when DWM draws its frame.
+    w.window().with_winit_window(|ww| {
+        ww.set_undecorated_shadow(true);
+        ww.set_corner_preference(CornerPreference::Round);
+    });
     let Some(hwnd) = hwnd_of(w.window()) else { return };
     let v: i32 = dark as i32;
     let round = DWMWCP_ROUND;
