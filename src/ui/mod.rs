@@ -430,6 +430,12 @@ fn apply_theme(w: &AppWindow, t: &win::theme::SystemTheme) {
     set_dark_title(w, t.dark);
 }
 
+/// The winit window behind `w` exists (it can be styled before it is shown).
+pub fn has_native_window(w: &slint::Window) -> bool {
+    use slint::winit_030::WinitWindowAccessor;
+    w.has_winit_window() && hwnd_of(w).is_some()
+}
+
 fn hwnd_of(w: &slint::Window) -> Option<windows::Win32::Foundation::HWND> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     let handle = w.window_handle();
@@ -689,7 +695,13 @@ pub fn run(core: Arc<Core>) -> Result<(), slint::PlatformError> {
         slint::BackendSelector::new().with_winit_window_attributes_hook(|a| {
             use slint::winit_030::winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
             if a.window_level == slint::winit_030::winit::window::WindowLevel::AlwaysOnTop {
-                a
+                // The overlay: no system frame from the start (no border, shadow or rounding).
+                // (`None` is "no border" in winit.)
+                a.with_skip_taskbar(true)
+                    .with_undecorated_shadow(false)
+                    .with_border_color(None)
+                    .with_corner_preference(CornerPreference::DoNotRound)
+                    .with_active(false)
             } else {
                 // The system frame (shadow, 1 px border, rounded corners) has to be
                 // there when the window is created; turning it on later has no effect.

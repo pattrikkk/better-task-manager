@@ -103,20 +103,20 @@ fn columns(page: &str, has_gpu: bool) -> Vec<Col> {
             col("disk", "Disk", 100.0, true),
         ],
         "details" => {
+            // The path takes what is left, so the table fits without sideways
+            // scrolling; session and disk are on the Users and Processes pages.
             let mut v = vec![
-                col("name", "Name", 0.0, false),
-                col("pid", "PID", 72.0, true),
-                Col { sortable: false, ..col("status", "Status", 100.0, false) },
-                col("user", "User name", 140.0, false),
-                col("session", "Session", 76.0, true),
-                col("cpu", "CPU", 72.0, true),
-                col("memory", "Memory", 96.0, true),
-                col("disk", "Disk", 96.0, true),
+                col("name", "Name", 200.0, false),
+                col("pid", "PID", 68.0, true),
+                Col { sortable: false, ..col("status", "Status", 88.0, false) },
+                col("user", "User name", 130.0, false),
+                col("cpu", "CPU", 68.0, true),
+                col("memory", "Memory", 92.0, true),
             ];
             if has_gpu {
-                v.push(col("gpu", "GPU", 68.0, true));
+                v.push(col("gpu", "GPU", 64.0, true));
             }
-            v.push(col("exe", "Image path", 300.0, false));
+            v.push(col("exe", "Image path", 0.0, false));
             v
         }
         _ => vec![
@@ -203,25 +203,20 @@ fn lines(ui: &Ui, page: &str) -> (Vec<Line>, Option<String>, String) {
                         p.pid.to_string(),
                         crate::i18n::tr(status),
                         p.user.clone().unwrap_or_else(|| "—".into()),
-                        p.session.map(|s| s.to_string()).unwrap_or_else(|| "—".into()),
                         format::pct1(p.cpu),
                         format::bytes(p.memory),
-                        format::rate(p.disk_per_sec),
                     ];
                     let mut sort = vec![
                         t(&p.name),
                         n(p.pid),
                         t(status),
                         t(p.user.clone().unwrap_or_default()),
-                        n(p.session.unwrap_or(0)),
                         n(p.cpu),
                         n(p.memory as f64),
-                        n(p.disk_per_sec as f64),
                     ];
-                    let mut heat = vec![0.0; 5];
+                    let mut heat = vec![0.0; 4];
                     heat.push((p.cpu / 25.0).clamp(0.0, 1.0));
                     heat.push((p.memory as f32 / (1024.0 * 1024.0 * 1024.0)).clamp(0.0, 1.0));
-                    heat.push((p.disk_per_sec as f32 / (10.0 * 1024.0 * 1024.0)).clamp(0.0, 1.0));
                     if has_gpu {
                         cells.push(format::pct1(p.gpu.unwrap_or(0.0)));
                         sort.push(n(p.gpu.unwrap_or(0.0)));

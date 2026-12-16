@@ -840,6 +840,21 @@ pub fn apply_overlay(ui: &Rc<Ui>, o: &OverlaySettings) {
         apply_look(ow, o);
         ow.set_show_graph(o.metrics.iter().any(|m| m == "frameGraph"));
         if !ow.window().is_visible() {
+            // Style the native window before it first appears, so it never shows
+            // with a frame. It exists once the event loop runs; at start-up, try
+            // again from the loop.
+            if !super::has_native_window(ow.window()) {
+                let tries = OVERLAY_TRIES.with(|t| { t.set(t.get() + 1); t.get() });
+                if tries <= 20 {
+                    drop(slot);
+                    slint::Timer::single_shot(std::time::Duration::from_millis(25), || {
+                        super::with_ui(|ui| apply_overlay(ui, &ui.core.settings().overlay));
+                    });
+                    return;
+                }
+            }
+            OVERLAY_TRIES.with(|t| t.set(0));
+            super::overlay_style(ow.window(), o.opacity, overlay_key(o));
             let _ = ow.show();
         }
         super::overlay_style(ow.window(), o.opacity, overlay_key(o));
@@ -1142,6 +1157,8 @@ fn wire_overlay(ui: &Rc<Ui>) {
 thread_local! {
     /// Result of the last update check: newer release, status text, check running.
     static UPDATE: std::cell::RefCell<(Option<crate::update::Release>, String, bool)> = Default::default();
+    /// Attempts to find the overlay's native window before showing it.
+    static OVERLAY_TRIES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     /// Installing an update: Some(download share, or -1 while unpacking and copying).
     static INSTALL: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
 }

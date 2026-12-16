@@ -749,7 +749,7 @@ msgid "Search startup apps"
 msgstr "Hľadať aplikácie pri spustení"
 
 msgid "Search name, PID, user or path"
-msgstr "Hľadať názov, PID, používateľa alebo cestu"
+msgstr "Hľadať názov, PID, používateľa, cestu"
 
 msgid "Search services"
 msgstr "Hľadať služby"

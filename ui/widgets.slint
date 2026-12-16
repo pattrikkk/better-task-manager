@@ -385,13 +385,16 @@ export component TextField inherits Rectangle {
             y: (parent.height - self.height) / 2;
         }
         Rectangle {
+            clip: true;
             Text {
                 x: 0;
+                width: parent.width;
                 text: root.placeholder;
                 color: Theme.text-3;
                 font-size: Theme.size-body;
                 visible: root.text == "";
                 vertical-alignment: center;
+                overflow: elide;
                 height: parent.height;
             }
             input := TextInput {
