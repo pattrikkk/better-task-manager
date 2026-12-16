@@ -101,6 +101,7 @@ pub struct Core {
     suspended: Mutex<HashSet<(u32, u64)>>,
     frames: Mutex<Option<fps::FrameCounter>>,
     fps_error: Mutex<Option<String>>,
+    history: Mutex<crate::history::Recorder>,
     resources: PathBuf,
 }
 
@@ -129,6 +130,7 @@ impl Core {
             suspended: Mutex::new(HashSet::new()),
             frames: Mutex::new(None),
             fps_error: Mutex::new(None),
+            history: Mutex::new(crate::history::Recorder::load(settings_path.parent().map(|d| d.join("history.json")))),
             resources,
             settings: Mutex::new(settings),
             settings_path,
@@ -149,6 +151,17 @@ impl Core {
         lock(&self.helper).take();
         let _ = lock(&self.limiter).set_limit("", Limit::default());
         lock(&self.frames).take();
+        lock(&self.history).save();
+    }
+
+    // ----------------------------------------------------- app history --
+
+    pub fn app_history(&self) -> crate::history::AppHistory {
+        lock(&self.history).history()
+    }
+
+    pub fn clear_app_history(&self) {
+        lock(&self.history).clear();
     }
 
     // ------------------------------------------------------- processes --
@@ -192,6 +205,41 @@ impl Core {
             efficiency: win::proc::get_efficiency(pid),
             suspended: lock(&self.suspended).contains(&(pid, start_time)),
         }
+    }
+
+    /// Fails when `pid` is no longer the process the user picked.
+    fn same_process(&self, pid: u32, start_time: u64) -> Result<(), String> {
+        if lock(&self.engine).start_time(pid) == Some(start_time) {
+            Ok(())
+        } else {
+            Err("The process has exited.".into())
+        }
+    }
+
+    pub fn get_affinity(&self, pid: u32, start_time: u64) -> Result<(usize, usize), String> {
+        self.same_process(pid, start_time)?;
+        win::proc::get_affinity(pid)
+    }
+
+    pub fn set_affinity(&self, pid: u32, start_time: u64, mask: usize) -> Result<(), String> {
+        lock(&self.engine).check_target(pid, start_time).map_err(|e| e.to_string())?;
+        win::proc::set_affinity(pid, mask)
+    }
+
+    /// Full memory dump into the temp folder; returns the file's path.
+    /// Slow for big processes, so call it off the interface thread.
+    pub fn create_dump(&self, pid: u32, start_time: u64, name: &str) -> Result<PathBuf, String> {
+        self.same_process(pid, start_time)?;
+        let dir = std::env::temp_dir();
+        let stem = name.strip_suffix(".exe").or_else(|| name.strip_suffix(".EXE")).unwrap_or(name);
+        let mut path = dir.join(format!("{stem}.DMP"));
+        let mut n = 2;
+        while path.exists() {
+            path = dir.join(format!("{stem} ({n}).DMP"));
+            n += 1;
+        }
+        win::proc::write_dump(pid, &path)?;
+        Ok(path)
     }
 
     pub fn is_suspended(&self, pid: u32, start_time: u64) -> bool {
@@ -419,6 +467,8 @@ impl Core {
                             snapshot.processes.iter().map(|p| (p.pid, p.name.to_ascii_lowercase())).collect();
                         lock(&core.limiter).set_names(names);
                         *lock(&core.latest) = Some(snapshot.clone());
+                        diag::stage("app history");
+                        lock(&core.history).record(&snapshot);
                         diag::stage("push");
                         if let Some(o) = core.overlay_payload(&snapshot) {
                             sink(Push::Overlay(o));

@@ -157,6 +157,13 @@ pub fn stop(name: &str) -> Result<(), String> {
     Err("The service did not stop within 15 seconds.".into())
 }
 
+/// Ask a service or driver to stop without waiting for it.
+pub fn request_stop(name: &str) -> Result<(), String> {
+    let (_scm, h) = open(name, SERVICE_STOP)?;
+    let mut st = SERVICE_STATUS::default();
+    unsafe { ControlService(h.0, SERVICE_CONTROL_STOP, &mut st) }.map_err(|e| describe(&e))
+}
+
 pub fn restart(name: &str) -> Result<(), String> {
     stop(name)?;
     start(name)

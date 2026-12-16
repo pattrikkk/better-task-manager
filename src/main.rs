@@ -5,6 +5,7 @@ mod core;
 mod diag;
 mod engine;
 mod fps;
+mod history;
 mod hw;
 mod i18n;
 mod netlimit;

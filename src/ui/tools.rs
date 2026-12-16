@@ -106,7 +106,8 @@ fn fan_for<'a>(hw: &'a Hardware, control: &HwSensor) -> Option<&'a HwSensor> {
 
 fn temps(hw: &[Hardware]) -> Vec<(&Hardware, &HwSensor)> {
     hw.iter()
-        .flat_map(|h| h.sensors.iter().filter(|s| s.kind == "Temperature" && s.value.is_some()).map(move |s| (h, s)))
+        // "Distance to TjMax" counts down as the CPU heats, so it is no use to a curve.
+        .flat_map(|h| h.sensors.iter().filter(|s| s.kind == "Temperature" && s.value.is_some() && !s.name.contains("Distance to TjMax")).map(move |s| (h, s)))
         .collect()
 }
 
@@ -134,6 +135,18 @@ fn fake_fans() -> Vec<Hardware> {
         max: Some(71.0),
         control: None,
     }];
+    // Enough sensors to make the sensor list scroll, plus one that is filtered out.
+    for i in 1..=14 {
+        sensors.push(HwSensor {
+            id: format!("/fake/temperature/{i}"),
+            name: if i == 14 { "CPU Core #1 Distance to TjMax".into() } else { format!("Temperature #{i}") },
+            kind: "Temperature".into(),
+            value: Some(30.0 + i as f32 * 2.5),
+            min: None,
+            max: None,
+            control: None,
+        });
+    }
     for (i, rpm) in [612.0, 1043.0, 0.0, 787.0, 0.0, 0.0, 1650.0].into_iter().enumerate() {
         sensors.push(HwSensor {
             id: format!("/fake/control/{i}"),
@@ -176,6 +189,7 @@ thread_local! {
     /// Models kept for the life of the page, so cards (and a slider or curve
     /// point being dragged) are updated in place instead of rebuilt.
     static FAN_MODELS: (Rc<VecModel<FanCard>>, Rc<VecModel<FanCard>>) = (Rc::new(VecModel::default()), Rc::new(VecModel::default()));
+    static SENSOR_MODEL: Rc<VecModel<SharedString>> = Rc::new(VecModel::default());
     static POINT_MODELS: std::cell::RefCell<HashMap<String, Rc<VecModel<CurvePoint>>>> = Default::default();
 }
 
@@ -283,7 +297,10 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
 
     let temp_list = temps(hardware);
     let sensor_ids: Vec<String> = temp_list.iter().map(|(_, s)| s.id.clone()).collect();
-    let sensor_options: Vec<SharedString> = temp_list.iter().map(|(h, s)| format!("{} · {}", kind_label(&h.kind), s.name).into()).collect();
+    let sensor_options: Vec<SharedString> = temp_list
+        .iter()
+        .map(|(h, s)| format!("{} · {} ({:.0} °C)", kind_label(&h.kind), s.name, s.value.unwrap_or(0.0)).into())
+        .collect();
 
     let settings = ui.core.settings();
     let groups = &settings.fan_groups;
@@ -399,7 +416,19 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
     g.set_group_options(ModelRc::new(VecModel::from(group_options)));
     g.set_hide_inactive(settings.hide_inactive_fans);
     g.set_hidden_count(hidden);
-    g.set_sensor_options(ModelRc::new(VecModel::from(sensor_options)));
+    // Same model every tick, so an open sensor list updates its °C in place.
+    SENSOR_MODEL.with(|m| {
+        if m.row_count() != sensor_options.len() {
+            m.set_vec(sensor_options);
+        } else {
+            for (i, o) in sensor_options.into_iter().enumerate() {
+                if m.row_data(i).as_ref() != Some(&o) {
+                    m.set_row_data(i, o);
+                }
+            }
+        }
+        g.set_sensor_options(ModelRc::from(m.clone()));
+    });
     g.set_empty_text(
         crate::i18n::tr(if status.state == "running" {
             "No controllable fans found. On most desktops the motherboard fans appear once Task Manager runs as administrator with PawnIO installed."

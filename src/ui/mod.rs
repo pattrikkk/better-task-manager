@@ -752,6 +752,7 @@ pub fn run(core: Arc<Core>) -> Result<(), slint::PlatformError> {
 
     wire_shell(&ui);
     processes::wire(&ui);
+    processes::wire_affinity(&ui);
     perf::wire(&ui);
     tables::wire(&ui);
     tools::wire(&ui);

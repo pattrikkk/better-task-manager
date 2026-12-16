@@ -1,7 +1,10 @@
-//! Frames per second and frame times per process, from Direct3D present events
-//! (ETW: Microsoft-Windows-DXGI and -D3D9). Needs administrator rights.
-//! Covers DirectX 9-12 games; Vulkan/OpenGL titles that present through
-//! DXGI interop are counted too, pure Vulkan/OpenGL ones are not.
+//! Frames per second and frame times per process, from present events (ETW).
+//! Needs administrator rights.
+//!
+//! DirectX 9-12 games are counted from their runtime's own events
+//! (Microsoft-Windows-DXGI and -D3D9). Every other game (Vulkan, OpenGL) still
+//! hands its frames to the Windows graphics kernel, so those are counted from
+//! Microsoft-Windows-DxgKrnl's present events, as PresentMon does.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -13,9 +16,18 @@ use ferrisetw::{EventRecord, SchemaLocator};
 const SESSION: &str = "TaskManagerFrameCounter";
 const DXGI: &str = "CA11C036-0102-4A2D-A6AD-F03CFED5D3C9";
 const D3D9: &str = "783ACA0A-790E-4D7F-8451-AA850511C6B9";
+const DXGKRNL: &str = "802EC45A-1E99-4B83-9920-87C98277BA9D";
 /// Present_Start event ids.
 const DXGI_PRESENT_START: u16 = 42;
 const D3D9_PRESENT_START: u16 = 1;
+/// DxgKrnl's "Present" keyword.
+const DXGKRNL_PRESENT_KEYWORD: u64 = 0x800_0000;
+/// DxgKrnl events that each mark one frame on one present path: Blit, Flip,
+/// PresentHistory_Start, Present_Info, PresentHistoryDetailed_Start,
+/// FlipMultiPlaneOverlay (ids from the provider's manifest). A game uses one
+/// path at a time, and some paths fire two of these per frame, so the busiest
+/// single event is the frame count.
+const DXGKRNL_FRAME_EVENTS: [u16; 6] = [166, 168, 171, 184, 215, 252];
 
 /// ETW timestamps are FILETIME: 100 ns units.
 const TICKS_PER_MS: f64 = 10_000.0;
@@ -74,22 +86,52 @@ impl History {
     }
 }
 
+/// Where a process's frames were seen: its DirectX runtime, or one of the
+/// kernel's present events.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Source {
+    Runtime,
+    Kernel(u16),
+}
+
+type Histories = Arc<Mutex<HashMap<(u32, Source), History>>>;
+
 pub struct FrameCounter {
     _trace: UserTrace,
-    history: Arc<Mutex<HashMap<u32, History>>>,
+    history: Histories,
+}
+
+/// Frames in the second before the newest one.
+fn frames_last_second(h: &History) -> usize {
+    let Some(&(last, _)) = h.frames.back() else { return 0 };
+    h.frames.iter().filter(|(t, _)| *t > last - SECOND).count()
 }
 
 impl FrameCounter {
     pub fn start() -> Result<Self, String> {
         let _ = stop_trace_by_name(SESSION); // a session left over from a crash
-        let history: Arc<Mutex<HashMap<u32, History>>> = Arc::default();
+        let history: Histories = Arc::default();
         let make = |guid: &str, id: u16| {
             let h = history.clone();
             Provider::by_guid(guid)
                 .add_callback(move |r: &EventRecord, _: &SchemaLocator| {
                     if r.event_id() == id {
                         if let Ok(mut m) = h.lock() {
-                            m.entry(r.process_id()).or_default().push(r.raw_timestamp());
+                            m.entry((r.process_id(), Source::Runtime)).or_default().push(r.raw_timestamp());
+                        }
+                    }
+                })
+                .build()
+        };
+        let kernel = {
+            let h = history.clone();
+            Provider::by_guid(DXGKRNL)
+                .any(DXGKRNL_PRESENT_KEYWORD)
+                .add_callback(move |r: &EventRecord, _: &SchemaLocator| {
+                    let id = r.event_id();
+                    if DXGKRNL_FRAME_EVENTS.contains(&id) {
+                        if let Ok(mut m) = h.lock() {
+                            m.entry((r.process_id(), Source::Kernel(id))).or_default().push(r.raw_timestamp());
                         }
                     }
                 })
@@ -99,6 +141,7 @@ impl FrameCounter {
             .named(SESSION.to_string())
             .enable(make(DXGI, DXGI_PRESENT_START))
             .enable(make(D3D9, D3D9_PRESENT_START))
+            .enable(kernel)
             .start_and_process()
             .map_err(|e| format!("Could not start the frame counter ({e:?}). It needs administrator rights."))?;
         Ok(Self { _trace: trace, history })
@@ -109,11 +152,29 @@ impl FrameCounter {
         let now = filetime_now();
         let mut m = self.history.lock().unwrap_or_else(|e| e.into_inner());
         m.retain(|_, h| h.frames.back().is_some_and(|(t, _)| *t > now - KEEP));
-        m.iter()
-            .filter(|(_, h)| h.frames.back().is_some_and(|(t, _)| *t > now - STALE))
-            .filter_map(|(pid, h)| Some((*pid, h.stats()?)))
-            .collect()
+        pick_sources(&m, now).into_iter().filter_map(|(pid, h)| Some((pid, h.stats()?))).collect()
     }
+}
+
+/// One history per process: the DirectX runtime's when it presents (it is
+/// exact), else the kernel event that saw the most frames in the last second.
+fn pick_sources(m: &HashMap<(u32, Source), History>, now: i64) -> HashMap<u32, &History> {
+    let mut best: HashMap<u32, (&History, bool, usize)> = HashMap::new();
+    for ((pid, source), h) in m {
+        if !h.frames.back().is_some_and(|(t, _)| *t > now - STALE) {
+            continue;
+        }
+        let runtime = *source == Source::Runtime;
+        let n = frames_last_second(h);
+        let better = match best.get(pid) {
+            None => true,
+            Some(&(_, best_runtime, best_n)) => (runtime, n) > (best_runtime, best_n),
+        };
+        if better {
+            best.insert(*pid, (h, runtime, n));
+        }
+    }
+    best.into_iter().map(|(pid, (h, _, _))| (pid, h)).collect()
 }
 
 fn filetime_now() -> i64 {
@@ -142,5 +203,27 @@ mod tests {
         assert!((s.low1.unwrap() - 20.0).abs() < 0.5, "low {:?}", s.low1);
         assert_eq!(s.recent_ms.len(), 199.min(GRAPH_FRAMES));
         assert_eq!(*s.recent_ms.last().unwrap(), 10.0);
+    }
+
+    #[test]
+    fn runtime_events_win_then_the_busiest_kernel_event() {
+        let now = 100 * SECOND;
+        let at = |fps: i64| {
+            let mut h = History::default();
+            for i in 0..fps {
+                h.push(now - SECOND + i * SECOND / fps);
+            }
+            h
+        };
+        let mut m = HashMap::new();
+        // A DirectX game: its runtime count wins even over a busier kernel event.
+        m.insert((1, Source::Runtime), at(60));
+        m.insert((1, Source::Kernel(184)), at(120));
+        // A Vulkan game: only kernel events; the busiest one is its frame rate.
+        m.insert((2, Source::Kernel(215)), at(144));
+        m.insert((2, Source::Kernel(184)), at(30));
+        let picked = pick_sources(&m, now);
+        assert_eq!(frames_last_second(picked[&1]), 60);
+        assert_eq!(frames_last_second(picked[&2]), 144);
     }
 }

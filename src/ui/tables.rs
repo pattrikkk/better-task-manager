@@ -12,7 +12,7 @@ use crate::win::services::{self, Service};
 use crate::win::startup::{self, StartupItem};
 use crate::{SortState, Table, TableColumn, TableRow};
 
-pub const PAGES: [&str; 4] = ["startup", "users", "details", "services"];
+pub const PAGES: [&str; 5] = ["startup", "users", "details", "services", "history"];
 
 const KEY_UP: &str = "\u{F700}";
 const KEY_DOWN: &str = "\u{F701}";
@@ -119,6 +119,14 @@ fn columns(page: &str, has_gpu: bool) -> Vec<Col> {
             v.push(col("exe", "Image path", 0.0, false));
             v
         }
+        "history" => vec![
+            col("name", "Name", 0.0, false),
+            col("cpu", "CPU time", 110.0, true),
+            col("gpu", "GPU time", 110.0, true),
+            col("disk", "Disk", 100.0, true),
+            col("run", "Running time", 120.0, true),
+            col("seen", "Last used", 170.0, false),
+        ],
         _ => vec![
             col("name", "Name", 220.0, false),
             col("pid", "PID", 72.0, true),
@@ -237,6 +245,33 @@ fn lines(ui: &Ui, page: &str) -> (Vec<Line>, Option<String>, String) {
                 .collect();
             (lines, None, crate::i18n::tr("No processes match.").into())
         }
+        "history" => {
+            let h = ui.core.app_history();
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            let lines = h
+                .apps
+                .iter()
+                // Apps that never used anything measurable are noise.
+                .filter(|(_, a)| a.cpu_secs >= 1.0 || a.gpu_secs >= 1.0 || a.disk_bytes >= 1_048_576.0)
+                .map(|(k, a)| Line {
+                    key: k.clone(),
+                    cells: vec![
+                        a.name.clone(),
+                        format::duration(a.cpu_secs as u64),
+                        format::duration(a.gpu_secs as u64),
+                        format::bytes(a.disk_bytes as u64),
+                        format::duration(a.run_secs as u64),
+                        if now.saturating_sub(a.last_seen) < 15 { crate::i18n::tr("Running now").into() } else { format::date_time(a.last_seen) },
+                    ],
+                    sort: vec![t(&a.name), n(a.cpu_secs), n(a.gpu_secs), n(a.disk_bytes), n(a.run_secs), n(a.last_seen as f64)],
+                    heat: vec![],
+                    icon_path: a.exe.clone(),
+                    letter_from: Some(a.name.clone()),
+                    dim: now.saturating_sub(a.last_seen) >= 15,
+                })
+                .collect();
+            (lines, None, crate::i18n::tr("Nothing recorded yet. Apps appear here once they have used the CPU, GPU or disk while Task Manager was running.").into())
+        }
         _ => match &data.services {
             None => (vec![], None, crate::i18n::tr("Loading…").into()),
             Some(Err(e)) => (vec![], Some(e.clone()), String::new()),
@@ -333,6 +368,11 @@ pub fn refresh(ui: &Rc<Ui>) {
         "startup" => ("Startup apps", crate::i18n::trf("{} apps", &[&count]), "Search startup apps"),
         "users" => ("Users", crate::i18n::trf("{} signed in", &[&count]), ""),
         "details" => ("Details", crate::i18n::trf("{} processes", &[&count]), "Search name, PID, user or path"),
+        "history" => (
+            "App history",
+            crate::i18n::trf("{} apps · recorded since {}", &[&count, &format::date_time(ui.core.app_history().since)]),
+            "Search apps",
+        ),
         _ => ("Services", crate::i18n::trf("{} services", &[&count]), "Search services"),
     };
     g.set_title(crate::i18n::tr(title).into());
@@ -363,6 +403,7 @@ pub fn refresh(ui: &Rc<Ui>) {
             }
         }
         "details" => ("End task".to_string(), sel.is_some(), true, String::new(), false),
+        "history" => ("Delete usage history".to_string(), count > 0, true, String::new(), false),
         "services" => {
             let svc = selected_service(&st.tables_data, sel.as_deref());
             let running = svc.is_some_and(|s| s.state == "Running");
@@ -434,7 +475,12 @@ pub fn load(ui: &Rc<Ui>, page: &str) {
 }
 
 fn default_state(page: &str) -> TableState {
-    TableState { sort_key: if page == "users" { "user".into() } else { "name".into() }, ..Default::default() }
+    match page {
+        "users" => TableState { sort_key: "user".into(), ..Default::default() },
+        // Busiest first, like Windows' own App history.
+        "history" => TableState { sort_key: "cpu".into(), sort_desc: true, ..Default::default() },
+        _ => TableState { sort_key: "name".into(), ..Default::default() },
+    }
 }
 
 fn current(ui: &Ui) -> (String, TableState) {
@@ -605,6 +651,17 @@ fn menu_for(ui: &Rc<Ui>, page: &str, key: &str) -> Vec<MenuItem> {
             );
             items
         }
+        "history" => {
+            let exe = ui.core.app_history().apps.get(key).and_then(|a| a.exe.clone());
+            vec![MenuItem::new("Open file location", move |ui| {
+                if let Some(e) = &exe {
+                    if let Err(err) = crate::win::proc::open_location(e) {
+                        ui.toast(err, true);
+                    }
+                }
+            })
+            .icon(svg("folder"))]
+        }
         _ => vec![],
     }
 }
@@ -644,6 +701,20 @@ fn activate(ui: &Rc<Ui>, page: &str, key: &str) {
 
 fn action1(ui: &Rc<Ui>) {
     let (page, ts) = current(ui);
+    if page == "history" {
+        ui.confirm(
+            "Delete usage history?",
+            "Task Manager forgets what every app used and starts counting again from now.",
+            "Delete",
+            true,
+            |ui| {
+                ui.core.clear_app_history();
+                ui.toast(crate::i18n::tr("Usage history deleted"), false);
+                refresh(ui);
+            },
+        );
+        return;
+    }
     let Some(key) = ts.selected else { return };
     match page.as_str() {
         "startup" => toggle_startup(ui, &key),

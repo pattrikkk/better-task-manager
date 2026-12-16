@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use super::format;
 use super::grouping::{self, Options, Row};
@@ -455,6 +455,10 @@ pub fn process_menu(ui: &Rc<Ui>, procs: Vec<ProcessRow>, label: String) -> Vec<M
         );
     }
     {
+        let (procs, label) = (procs.clone(), label.clone());
+        items.push(MenuItem::new("Set affinity…", move |ui| open_affinity(ui, procs.clone(), label.clone())).enabled(!all_protected));
+    }
+    {
         let app = primary.name.clone();
         items.push(
             MenuItem::new(if lim.is_some() { "Change network limit…" } else { "Limit network speed…" }, move |ui| ui.open_limit(&app))
@@ -476,6 +480,10 @@ pub fn process_menu(ui: &Rc<Ui>, procs: Vec<ProcessRow>, label: String) -> Vec<M
             .icon(svg("folder"))
             .enabled(primary.exe.is_some()),
         );
+    }
+    {
+        let p = primary.clone();
+        items.push(MenuItem::new("Create memory dump file", move |ui| create_dump(ui, p.clone())).enabled(!many));
     }
     {
         let name = primary.name.clone();
@@ -731,4 +739,106 @@ pub fn wire(ui: &Rc<Ui>) {
         })
     });
     ui.timers.borrow_mut().push(t);
+}
+
+// ------------------------------------------------------------ affinity --
+
+thread_local! {
+    /// Processes the open affinity dialog applies to, and one tick per CPU.
+    static AFFINITY: std::cell::RefCell<Vec<ProcessRow>> = const { std::cell::RefCell::new(Vec::new()) };
+    static AFFINITY_CPUS: Rc<slint::VecModel<bool>> = Rc::new(slint::VecModel::default());
+}
+
+/// Most CPUs one affinity mask can name (one processor group).
+const MASK_BITS: usize = usize::BITS as usize;
+
+fn open_affinity(ui: &Rc<Ui>, procs: Vec<ProcessRow>, label: String) {
+    ui.close_menu();
+    let primary = &procs[0];
+    let (mask, system) = match ui.core.get_affinity(primary.pid, primary.start_time) {
+        Ok(m) => m,
+        Err(e) => return ui.toast(e, true),
+    };
+    let cpus: Vec<bool> = (0..MASK_BITS).filter(|i| system >> i & 1 == 1).map(|i| mask >> i & 1 == 1).collect();
+    AFFINITY.with(|a| *a.borrow_mut() = procs);
+    let w = ui.window();
+    let s = w.global::<crate::Shell>();
+    AFFINITY_CPUS.with(|m| {
+        m.set_vec(cpus);
+        s.set_affinity_cpus(slint::ModelRc::from(m.clone()));
+    });
+    s.set_affinity_app(label.into());
+    s.set_affinity_open(true);
+}
+
+/// The ticked CPUs as a mask over the CPUs that exist.
+fn affinity_mask(system: usize) -> usize {
+    let ticks: Vec<bool> = AFFINITY_CPUS.with(|m| m.iter().collect());
+    let present: Vec<usize> = (0..MASK_BITS).filter(|i| system >> i & 1 == 1).collect();
+    present.iter().zip(ticks).filter(|(_, on)| *on).fold(0, |m, (bit, _)| m | 1 << bit)
+}
+
+fn apply_affinity(ui: &Rc<Ui>) {
+    let procs = AFFINITY.with(|a| a.borrow().clone());
+    let Some(primary) = procs.first() else { return };
+    let system = match ui.core.get_affinity(primary.pid, primary.start_time) {
+        Ok((_, s)) => s,
+        Err(e) => return ui.toast(e, true),
+    };
+    let mask = affinity_mask(system);
+    if mask == 0 {
+        return ui.toast(crate::i18n::tr("Pick at least one CPU."), true);
+    }
+    let label = ui.window().global::<crate::Shell>().get_affinity_app().to_string();
+    let n = mask.count_ones();
+    if each(ui, &procs, &crate::i18n::trf("Runs on {} CPUs", &[&n]), &label, |p| ui.core.set_affinity(p.pid, p.start_time, mask)) {
+        ui.window().global::<crate::Shell>().set_affinity_open(false);
+    }
+}
+
+fn create_dump(ui: &Rc<Ui>, p: ProcessRow) {
+    ui.toast(crate::i18n::trf("Creating a memory dump of {}…", &[&p.name]), false);
+    let core = ui.core.clone();
+    std::thread::spawn(move || {
+        let result = core.create_dump(p.pid, p.start_time, &p.name);
+        let _ = slint::invoke_from_event_loop(move || {
+            super::with_ui(|ui| match result {
+                Ok(path) => {
+                    let shown = path.display().to_string();
+                    ui.confirm(
+                        crate::i18n::tr("Memory dump created"),
+                        crate::i18n::trf("The dump of {} was saved to {}", &[&p.name, &shown]),
+                        "Open file location",
+                        false,
+                        move |ui| {
+                            if let Err(e) = crate::win::proc::open_location(&shown) {
+                                ui.toast(e, true);
+                            }
+                        },
+                    );
+                }
+                Err(e) => ui.toast(crate::i18n::trf("Could not create the dump: {}", &[&e]), true),
+            });
+        });
+    });
+}
+
+pub fn wire_affinity(ui: &Rc<Ui>) {
+    let w = ui.window();
+    let s = w.global::<crate::Shell>();
+    s.on_affinity_toggle(|i| {
+        AFFINITY_CPUS.with(|m| {
+            let i = i as usize;
+            if let Some(v) = m.row_data(i) {
+                m.set_row_data(i, !v);
+            }
+        })
+    });
+    // A new vector rebuilds the ticks; a tick clicked earlier no longer
+    // follows its row, so changing rows in place would not show.
+    s.on_affinity_all(|on| AFFINITY_CPUS.with(|m| m.set_vec(vec![on; m.row_count()])));
+    let u = ui.clone();
+    s.on_affinity_apply(move || apply_affinity(&u));
+    let u = ui.clone();
+    s.on_affinity_cancel(move || u.window().global::<crate::Shell>().set_affinity_open(false));
 }

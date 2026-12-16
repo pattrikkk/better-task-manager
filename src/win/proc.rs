@@ -29,6 +29,48 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::{describe, OwnedHandle, Wide};
 
+/// The CPUs a process may run on, and the CPUs that exist (bit masks).
+pub fn get_affinity(pid: u32) -> Result<(usize, usize), String> {
+    use windows::Win32::System::Threading::GetProcessAffinityMask;
+    let h = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    let (mut process, mut system) = (0usize, 0usize);
+    unsafe { GetProcessAffinityMask(h.0, &mut process, &mut system) }.map_err(|e| describe(&e))?;
+    Ok((process, system))
+}
+
+pub fn set_affinity(pid: u32, mask: usize) -> Result<(), String> {
+    use windows::Win32::System::Threading::SetProcessAffinityMask;
+    if mask == 0 {
+        return Err("Pick at least one CPU.".into());
+    }
+    let h = open(pid, PROCESS_SET_INFORMATION)?;
+    unsafe { SetProcessAffinityMask(h.0, mask) }.map_err(|e| describe(&e))
+}
+
+/// Write a full memory dump of a process to `path`, as Windows Task
+/// Manager's "Create memory dump file" does.
+pub fn write_dump(pid: u32, path: &std::path::Path) -> Result<(), String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::System::Diagnostics::Debug::{
+        MiniDumpWithFullMemory, MiniDumpWithFullMemoryInfo, MiniDumpWithHandleData, MiniDumpWithThreadInfo,
+        MiniDumpWithUnloadedModules, MiniDumpWriteDump,
+    };
+    use windows::Win32::System::Threading::{PROCESS_DUP_HANDLE, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
+    let h = open(pid, PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_DUP_HANDLE)?;
+    let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
+    let kind = MiniDumpWithFullMemory
+        | MiniDumpWithHandleData
+        | MiniDumpWithUnloadedModules
+        | MiniDumpWithFullMemoryInfo
+        | MiniDumpWithThreadInfo;
+    let r = unsafe { MiniDumpWriteDump(h.0, pid, HANDLE(file.as_raw_handle()), kind, None, None, None) };
+    drop(file);
+    r.map_err(|e| {
+        let _ = std::fs::remove_file(path);
+        describe(&e)
+    })
+}
+
 fn open(pid: u32, access: PROCESS_ACCESS_RIGHTS) -> Result<OwnedHandle, String> {
     unsafe { OpenProcess(access, false, pid) }.map(OwnedHandle).map_err(|e| describe(&e))
 }
@@ -397,6 +439,29 @@ mod tests {
         assert_eq!(d.len(), 3);
         assert!(d.iter().position(|&x| x == 3) < d.iter().position(|&x| x == 2));
         assert!(descendants(6, &parents).len() <= 2);
+    }
+
+    #[test]
+    fn affinity_and_dump_on_a_child_process() {
+        let mut child = std::process::Command::new("cmd.exe")
+            .args(["/c", "ping", "-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let (mask, system) = get_affinity(pid).unwrap();
+        assert!(system != 0 && mask & !system == 0);
+        let lowest = system & system.wrapping_neg();
+        set_affinity(pid, lowest).unwrap();
+        assert_eq!(get_affinity(pid).unwrap().0, lowest);
+        assert!(set_affinity(pid, 0).is_err());
+        let path = std::env::temp_dir().join(format!("tm-dump-test-{pid}.dmp"));
+        write_dump(pid, &path).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let _ = child.kill();
+        assert_eq!(&bytes[..4], b"MDMP", "minidump signature");
+        assert!(bytes.len() > 100_000, "a full dump holds the process memory ({} bytes)", bytes.len());
     }
 
     #[test]

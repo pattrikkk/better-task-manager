@@ -20,6 +20,26 @@ if (Test-Path (Join-Path $root 'resources')) {
 } else {
   Write-Warning 'resources/ is missing: fans, sensors and network limits will not work. Run scripts/fetch-deps.ps1.'
 }
+# Code signing (optional). With a code signing certificate in the Windows
+# certificate store (a Certum SimplySign or other cloud/USB certificate shows
+# up there), set TM_SIGN_THUMBPRINT to its thumbprint and the app and its own
+# helper are signed. Third-party files (WinDivert, PawnIO, the
+# LibreHardwareMonitor DLLs) keep their makers' signatures.
+if ($env:TM_SIGN_THUMBPRINT) {
+  $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+    Sort-Object FullName -Descending | Select-Object -First 1
+  if (-not $signtool) { throw 'signtool.exe not found: install the Windows SDK signing tools.' }
+  $toSign = @((Join-Path $out 'task-manager.exe'))
+  $helper = Join-Path $out 'resources\hwhelper\HwHelper.exe'
+  if (Test-Path $helper) { $toSign += $helper }
+  $timestamp = if ($env:TM_SIGN_TIMESTAMP) { $env:TM_SIGN_TIMESTAMP } else { 'http://time.certum.pl' }
+  & $signtool.FullName sign /sha1 $env:TM_SIGN_THUMBPRINT /fd sha256 /tr $timestamp /td sha256 /d 'Task Manager' @toSign
+  if ($LASTEXITCODE -ne 0) { throw 'signing failed' }
+  Write-Host "Signed: $($toSign -join ', ')"
+} else {
+  Write-Host 'Not signed (TM_SIGN_THUMBPRINT is not set).'
+}
+
 $zip = Join-Path $root "release\$name.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 Compress-Archive -Path $out -DestinationPath $zip

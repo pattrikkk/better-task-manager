@@ -355,8 +355,8 @@ msgstr "Obnoviť vzhľad"
 msgid "Click the color square for a picker, or type #rrggbb and press Enter."
 msgstr "Klikni na štvorček farby pre výber, alebo napíš #rrggbb a stlač Enter."
 
-msgid "The overlay works over games in windowed or borderless mode. Exclusive fullscreen games draw over every other window, so switch them to borderless. FPS is counted for DirectX games (9 to 12) and needs administrator rights."
-msgstr "Prekryv funguje nad hrami v okne alebo v režime bez okrajov. Hry v exkluzívnom režime celej obrazovky kreslia cez všetky okná, preto ich prepni na režim bez okrajov. FPS sa merajú pre hry s DirectX 9 až 12 a potrebujú práva správcu."
+msgid "The overlay works over games in windowed or borderless mode. Exclusive fullscreen games draw over every other window, so switch them to borderless. FPS is counted for DirectX, Vulkan and OpenGL games and needs administrator rights."
+msgstr "Prekryv funguje nad hrami v okne alebo v režime bez okrajov. Hry v exkluzívnom režime celej obrazovky kreslia cez všetky okná, preto ich prepni na režim bez okrajov. FPS sa merajú pre hry s DirectX, Vulkan aj OpenGL a potrebujú práva správcu."
 
 msgid "Language"
 msgstr "Jazyk"
@@ -1026,3 +1026,84 @@ msgstr "Stiahnutý súbor sa nezhoduje s vydaním na GitHube, preto sa nenainšt
 
 msgid "The download does not contain Task Manager."
 msgstr "Stiahnutý súbor neobsahuje Task Manager."
+
+msgid "App history"
+msgstr "História aplikácií"
+
+msgid "CPU time"
+msgstr "Čas CPU"
+
+msgid "GPU time"
+msgstr "Čas GPU"
+
+msgid "Running time"
+msgstr "Čas behu"
+
+msgid "Last used"
+msgstr "Naposledy použité"
+
+msgid "Running now"
+msgstr "Práve beží"
+
+msgid "Search apps"
+msgstr "Hľadať aplikácie"
+
+msgid "{} apps · recorded since {}"
+msgstr "{} aplikácií · zaznamenáva sa od {}"
+
+msgid "Nothing recorded yet. Apps appear here once they have used the CPU, GPU or disk while Task Manager was running."
+msgstr "Zatiaľ nič nie je zaznamenané. Aplikácie sa tu objavia, keď použijú CPU, GPU alebo disk, kým beží Task Manager."
+
+msgid "Delete usage history"
+msgstr "Odstrániť históriu používania"
+
+msgid "Delete usage history?"
+msgstr "Odstrániť históriu používania?"
+
+msgid "Task Manager forgets what every app used and starts counting again from now."
+msgstr "Task Manager zabudne, čo jednotlivé aplikácie použili, a začne počítať odznova."
+
+msgid "Delete"
+msgstr "Odstrániť"
+
+msgid "Usage history deleted"
+msgstr "História používania bola odstránená"
+
+msgid "Set affinity…"
+msgstr "Nastaviť afinitu…"
+
+msgid "Processor affinity"
+msgstr "Afinita procesora"
+
+msgid "Choose which CPUs {} may run on. The setting lasts until the process exits."
+msgstr "Vyber, na ktorých procesoroch môže {} bežať. Nastavenie platí, kým sa proces neukončí."
+
+msgid "Select all"
+msgstr "Vybrať všetky"
+
+msgid "Clear"
+msgstr "Zrušiť výber"
+
+msgid "Pick at least one CPU."
+msgstr "Vyber aspoň jeden procesor."
+
+msgid "Runs on {} CPUs"
+msgstr "Beží na {} procesoroch"
+
+msgid "Create memory dump file"
+msgstr "Vytvoriť súbor s výpisom pamäte"
+
+msgid "Creating a memory dump of {}…"
+msgstr "Vytvára sa výpis pamäte procesu {}…"
+
+msgid "Memory dump created"
+msgstr "Výpis pamäte je vytvorený"
+
+msgid "The dump of {} was saved to {}"
+msgstr "Výpis procesu {} je uložený v {}"
+
+msgid "Could not create the dump: {}"
+msgstr "Výpis sa nepodarilo vytvoriť: {}"
+
+msgid "The process has exited."
+msgstr "Proces sa už ukončil."

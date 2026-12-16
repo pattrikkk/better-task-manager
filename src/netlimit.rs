@@ -384,6 +384,11 @@ impl NetLimiter {
             unsafe {
                 (api.close)(h);
             }
+            // Unload the driver as well, so nothing of it stays in the kernel
+            // while no limit is set: some anti-cheat software refuses to start
+            // a game while a packet driver is loaded. Windows keeps it loaded
+            // if another program still has it open.
+            let _ = crate::win::services::request_stop("WinDivert");
         }
     }
 }

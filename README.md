@@ -3,10 +3,11 @@
 A task manager for Windows 11, written in Rust with a native [Slint](https://slint.dev) interface. No web view: the whole app uses about 20 MB of memory.
 
 - **Processes**: Apps, Background and Windows processes, grouped by app, each with its real icon. Search, sorting, heat-tinted CPU, memory, disk and GPU columns.
-- **Right-click menu**: end task, end process tree, set priority, efficiency mode, suspend or resume, **limit network speed**, open file location, search online, properties, go to details.
+- **Right-click menu**: end task, end process tree, set priority, **set affinity** (which CPUs it may use), efficiency mode, suspend or resume, **limit network speed**, open file location, **create memory dump file**, search online, properties, go to details.
 - **Performance**: CPU (per core, live clock, temperature), memory, **each physical disk on its own** (active time, read/write, response time, volumes), each network adapter, and GPU (engines, VRAM, temperature, hot spot, fan).
 - **Startup apps**: enable or disable them. Windows Settings and Windows Task Manager see the same state.
 - **Users**, **Details** (every process, flat) and **Services** (start, stop, restart).
+- **App history**: CPU time, GPU time, disk and running time per app. Windows keeps its own history in a locked system database, so Task Manager records its own while it runs (also in the background) and keeps it in `%APPDATA%\local.taskmanager.app\history.json`. Delete it from the page.
 - **Fans & temperatures**: all sensors, plus Auto, Fixed or Curve control for every fan the hardware allows. Fans sit in a grid; drag a fan by its grip onto a group (or use its group menu), and the group's Auto, Fixed or Curve setting drives all its fans. Rename fans (the sensor chip only knows "Fan #2"), and hide fans that have not turned since start. The sensor helper (a separate .NET process, about 25 MB) runs only while Fans or Performance is open, a fan is controlled, or the overlay shows a temperature.
 - **Network limits**: per-app download and upload limits.
 - **Runs in the background**: closing the window leaves Task Manager in the notification area (tray), so fan curves, network limits and the overlay keep working. Starting it again shows the window; exit from the tray icon's menu. Can be turned off in Settings.
@@ -51,7 +52,7 @@ Set `SLINT_BACKEND=winit-software` to use Slint's own renderer instead.
 - Kernel processes, critical Windows processes (csrss, lsass, winlogon, svchost, dwm, …) and Task Manager itself are refused.
 - Realtime priority, suspending, stopping services and ending processes ask for confirmation first.
 - Fans go back to BIOS control when Task Manager exits, even if it is killed: the helper restores them when its input closes. A curve whose temperature sensor disappears runs its fan at 100%.
-- Network limits live only in memory. With no limits set, the packet driver is closed and traffic is untouched.
+- Network limits live only in memory. With no limits set, the packet driver is closed and unloaded, and traffic is untouched.
 
 ### Administrator rights
 Release builds ask for administrator rights at start, like Windows Task Manager. Fan control, motherboard sensors, the network limiter, the FPS counter and controlling elevated processes need them. Debug builds, and release builds made with `TM_NO_ADMIN=1` set, run unelevated, and those features say so.
@@ -75,7 +76,7 @@ The script also compiles `HwHelper.exe` with the .NET Framework compiler that sh
 | Per-disk throughput, active time, response time | `IOCTL_DISK_PERFORMANCE` on each `\\.\PhysicalDriveN` |
 | GPU usage, engines, per-process GPU, VRAM | `\GPU Engine(*)` and `\GPU Adapter Memory(*)` counters |
 | Temperatures, fans | LibreHardwareMonitor through `HwHelper.exe` |
-| FPS | ETW: Microsoft-Windows-DXGI and -D3D9 present events |
+| FPS | ETW: Microsoft-Windows-DXGI and -D3D9 present events; Microsoft-Windows-DxgKrnl present events for Vulkan and OpenGL |
 
 ## Prerequisites
 - Rust (stable, MSVC toolchain): `winget install Rustlang.Rustup`
@@ -96,9 +97,12 @@ The packaged folder holds `task-manager.exe` and its `resources` folder. Run the
 
 ## Known limits
 - The overlay draws over games in windowed or borderless mode. Exclusive fullscreen games draw over every window.
-- FPS covers DirectX 9 to 12 games. Pure Vulkan and OpenGL games are not counted.
+- FPS for Vulkan and OpenGL games comes from the graphics kernel's present events, which count frames handed to Windows; for DirectX games the runtime's own events are used.
 - Fan control depends on the motherboard. Some boards or laptops expose no writable fan controls.
 - Running Task Manager's fan control and another fan tool (such as FanControl) at the same time makes them fight over the fans.
+
+## Code signing
+Releases are not signed yet, so Windows SmartScreen warns on the first start of a downloaded copy. With a code signing certificate in the Windows certificate store, set `TM_SIGN_THUMBPRINT` (and optionally `TM_SIGN_TIMESTAMP`) before `scripts/package.ps1` and it signs `task-manager.exe` and `HwHelper.exe` with `signtool`. Updates installed from Settings are downloaded by Task Manager itself, so SmartScreen does not ask again for them.
 
 ## Footprint
 Measured on an i5-10400F with about 260 processes, release build, window open on the Processes page:
