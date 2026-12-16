@@ -98,6 +98,8 @@ pub struct Settings {
     pub hide_inactive_fans: bool,
     /// Names the user gave fan controls (the chip only knows "Fan #2").
     pub fan_names: HashMap<String, String>,
+    /// Interface language code; "" follows Windows.
+    pub language: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -142,6 +144,7 @@ impl Default for Settings {
             check_updates: true,
             hide_inactive_fans: false,
             fan_names: HashMap::new(),
+            language: String::new(),
         }
     }
 }

@@ -87,7 +87,7 @@ struct TileData {
 }
 
 fn metric(label: &str, value: impl Into<SharedString>) -> Metric {
-    Metric { label: label.into(), value: value.into() }
+    Metric { label: crate::i18n::tr(label).into(), value: value.into() }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -109,20 +109,20 @@ fn chart(
         .iter()
         .enumerate()
         .map(|(i, &v)| match b {
-            Some(b) => format!("{} {}\n{} {}", legend.0, fmt(v), legend.1, fmt(b.get(i).copied().unwrap_or(0.0))).into(),
+            Some(b) => format!("{} {}\n{} {}", crate::i18n::tr(legend.0), fmt(v), crate::i18n::tr(legend.1), fmt(b.get(i).copied().unwrap_or(0.0))).into(),
             None => fmt(v).into(),
         })
         .collect();
     Chart {
-        title: title.into(),
+        title: crate::i18n::tr(title).into(),
         max_label: max_label.into(),
         path: path.into(),
         fill_path: fill.into(),
         path2: path2.into(),
         color,
         color2,
-        legend: legend.0.into(),
-        legend2: legend.1.into(),
+        legend: crate::i18n::tr(legend.0).into(),
+        legend2: crate::i18n::tr(legend.1).into(),
         count: a.len() as i32,
         hover: ModelRc::new(VecModel::from(hover)),
         height: height,
@@ -171,7 +171,7 @@ pub fn refresh(ui: &Rc<Ui>) {
         },
         TileData {
             id: "memory".into(),
-            title: "Memory".into(),
+            title: crate::i18n::tr("Memory").into(),
             subtitle: format!("{} / {} ({})", format::bytes(s.memory.used), format::bytes(s.memory.total), format::pct(mem_pct as f32)),
             a: h.memory.iter().map(|&v| v as f64).collect(),
             b: None,
@@ -183,7 +183,7 @@ pub fn refresh(ui: &Rc<Ui>) {
     for d in &s.physical_disks {
         tiles.push(TileData {
             id: format!("disk{}", d.index),
-            title: if d.volumes.is_empty() { format!("Disk {}", d.index) } else { format!("Disk {} ({})", d.index, d.volumes.join(" ")) },
+            title: if d.volumes.is_empty() { crate::i18n::trf("Disk {}", &[&d.index]) } else { crate::i18n::trf("Disk {} ({})", &[&d.index, &d.volumes.join(" ")]) },
             subtitle: format!("{}  {}", d.kind, format::pct(d.active)),
             a: ser(&format!("disk{}.active", d.index)),
             b: None,
@@ -246,7 +246,7 @@ pub fn refresh(ui: &Rc<Ui>) {
         .collect();
     perf.set_tiles(ModelRc::new(VecModel::from(tile_models)));
     perf.set_selected(cur_id.clone().into());
-    perf.set_note(if s.gpu.is_none() { "GPU counters are not available on this system.".into() } else { SharedString::new() });
+    perf.set_note(if s.gpu.is_none() { crate::i18n::tr("GPU counters are not available on this system.").into() } else { SharedString::new() });
 
     let pct_fmt = |v: f64| format::pct(v as f32);
     let mut charts = vec![];
@@ -272,7 +272,7 @@ pub fn refresh(ui: &Rc<Ui>) {
         stats.push(metric("Logical processors", s.cpu.per_core.len().to_string()));
         cores = s.cpu.per_core.iter().enumerate().map(|(i, &v)| CoreBar { label: i.to_string().into(), value: v / 100.0 }).collect();
     } else if cur_id == "memory" {
-        subtitle = format!("{} installed", format::bytes(s.memory.total));
+        subtitle = crate::i18n::trf("{} installed", &[&format::bytes(s.memory.total)]);
         charts.push(chart("Memory usage", "100%".into(), &current.a, None, 100.0, c.mem, c.mem, ("", ""), &pct_fmt, 220.0));
         stats.push(metric("In use", format::bytes(s.memory.used)));
         stats.push(metric("Available", format::bytes(s.memory.available)));
@@ -280,21 +280,21 @@ pub fn refresh(ui: &Rc<Ui>) {
         stats.push(metric("Page file in use", format::bytes(s.memory.swap_used)));
         let swap = if s.memory.swap_total > 0 { s.memory.swap_used as f32 / s.memory.swap_total as f32 } else { 0.0 };
         bars.push(BarItem {
-            label: "Physical memory".into(),
+            label: crate::i18n::tr("Physical memory").into(),
             sub: SharedString::new(),
             right: format!("{} of {}", format::bytes(s.memory.used), format::bytes(s.memory.total)).into(),
             value: (mem_pct / 100.0) as f32,
             color: c.mem,
         });
         bars.push(BarItem {
-            label: "Page file".into(),
+            label: crate::i18n::tr("Page file").into(),
             sub: SharedString::new(),
             right: format!("{} of {}", format::bytes(s.memory.swap_used), format::bytes(s.memory.swap_total)).into(),
             value: swap,
             color: c.mem,
         });
     } else if let Some(d) = s.physical_disks.iter().find(|d| format!("disk{}", d.index) == cur_id) {
-        title = format!("Disk {}", d.index);
+        title = crate::i18n::trf("Disk {}", &[&d.index]);
         subtitle = d.model.clone();
         let r = ser(&format!("disk{}.read", d.index));
         let wr = ser(&format!("disk{}.write", d.index));
@@ -326,8 +326,8 @@ pub fn refresh(ui: &Rc<Ui>) {
         for v in s.disks.iter().filter(|v| d.volumes.iter().any(|l| v.mount_point.to_uppercase().starts_with(&l.to_uppercase()))) {
             bars.push(BarItem {
                 label: v.mount_point.clone().into(),
-                sub: format!("{} · {}", if v.name.is_empty() { "Local Disk" } else { &v.name }, v.file_system).into(),
-                right: format!("{} free of {}", format::bytes(v.available), format::bytes(v.total)).into(),
+                sub: format!("{} · {}", if v.name.is_empty() { crate::i18n::tr("Local Disk") } else { v.name.clone() }, v.file_system).into(),
+                right: crate::i18n::trf("{} free of {}", &[&format::bytes(v.available), &format::bytes(v.total)]).into(),
                 value: if v.total > 0 { (v.total - v.available) as f32 / v.total as f32 } else { 0.0 },
                 color: c.disk,
             });
@@ -391,7 +391,7 @@ pub fn refresh(ui: &Rc<Ui>) {
     perf.set_subtitle(subtitle.into());
     perf.set_charts(ModelRc::new(VecModel::from(charts)));
     perf.set_stats(ModelRc::new(VecModel::from(stats)));
-    perf.set_bars_title(bars_title.into());
+    perf.set_bars_title(crate::i18n::tr(bars_title).into());
     perf.set_bars(ModelRc::new(VecModel::from(bars)));
     perf.set_cores(ModelRc::new(VecModel::from(cores)));
 }

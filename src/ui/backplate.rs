@@ -85,6 +85,7 @@ fn window() -> Option<HWND> {
             None,
         )
         .ok()?;
+        super::no_frame(hwnd);
         HWND_BG.with(|c| c.set(hwnd.0 as isize));
         GEOM.with(|g| g.set((0, 0, 0, 0, -1)));
         LOOK.with(|l| l.set((u32::MAX, 0)));

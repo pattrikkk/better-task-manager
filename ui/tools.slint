@@ -126,7 +126,7 @@ component CurveEditor inherits Rectangle {
         border-width: 2px;
         border-color: Theme.accent;
         accessible-role: slider;
-        accessible-label: "Curve point " + (i + 1);
+        accessible-label: @tr("Curve point {}", i + 1);
         drag := TouchArea {
             mouse-cursor: move;
             moved => {
@@ -165,8 +165,12 @@ component FanCardView inherits Rectangle {
     border-color: root.over ? Theme.accent : card.is-group ? Theme.accent.with-alpha(0.35) : Theme.separator;
     opacity: root.being-dragged ? 0.45 : 1;
     animate background, opacity { duration: Theme.dur-fast; }
-    height: col.preferred-height;
+    // At least its content; the grid stretches it to the tallest card in its row.
+    min-height: col.preferred-height;
+    preferred-height: col.preferred-height;
     col := VerticalLayout {
+        height: root.height;
+        alignment: start;
         padding: Theme.space-md;
         spacing: 12px;
         HorizontalLayout {
@@ -219,7 +223,7 @@ component FanCardView inherits Rectangle {
                         width: 22px;
                         height: 22px;
                         icon: @image-url("icons/edit.svg");
-                        tooltip: "Rename";
+                        tooltip: @tr("Rename");
                         clicked => { root.editing = true; }
                     }
                     Rectangle { horizontal-stretch: 1; }
@@ -228,7 +232,7 @@ component FanCardView inherits Rectangle {
                     spacing: 6px;
                     name-field := TextField {
                         text: card.chip-name != "" ? card.name : "";
-                        placeholder: "Name, for example CPU fan";
+                        placeholder: @tr("Name, for example CPU fan");
                         height: 28px;
                         horizontal-stretch: 1;
                         accepted(t) => {
@@ -238,7 +242,7 @@ component FanCardView inherits Rectangle {
                         init => { self.focus(); }
                     }
                     Button {
-                        text: "Save";
+                        text: @tr("Save");
                         min-width: 0;
                         clicked => {
                             root.editing = false;
@@ -253,7 +257,7 @@ component FanCardView inherits Rectangle {
                 }
                 Text {
                     text: card.is-group ? card.duty
-                        : (card.chip-name != "" ? card.chip-name + " · " : "") + card.duty + (card.rpm != "" ? " · " + card.rpm : "") + (card.applying ? " · applying…" : "");
+                        : (card.chip-name != "" ? card.chip-name + " · " : "") + card.duty + (card.rpm != "" ? " · " + card.rpm : "") + (card.applying ? " · " + @tr("applying…") : "");
                     color: Theme.text-2;
                     font-size: Theme.size-caption;
                     wrap: word-wrap;
@@ -266,25 +270,32 @@ component FanCardView inherits Rectangle {
                 current: card.group-index;
                 selected(i) => { Fans.set-group(card.id, i); }
             }
-            if !root.controlled: Segmented {
-                options: ["Auto", "Fixed", "Curve"];
-                current: card.mode;
-                selected(i) => { Fans.set-mode(card.id, i); }
-            }
             if card.is-group: IconButton {
                 icon: @image-url("icons/trash.svg");
-                tooltip: "Delete group";
+                tooltip: @tr("Delete group");
                 clicked => { Fans.remove-group(card.id); }
             }
         }
-        if root.controlled: Text {
-            text: "Controlled by " + card.group-name + " (" + (card.mode == 0 ? "Auto" : card.mode == 1 ? "Fixed " + round(card.fixed) + "%" : "Curve") + ")";
-            color: Theme.text-2;
-            font-size: Theme.size-caption;
+        // Same height in every card: the mode buttons, or which group controls the fan.
+        HorizontalLayout {
+            height: 30px;
+            if root.controlled: Text {
+                text: @tr("Controlled by {} ({})", card.group-name, card.mode == 0 ? @tr("Auto") : card.mode == 1 ? @tr("Fixed {}%", round(card.fixed)) : @tr("Curve"));
+                color: Theme.text-2;
+                font-size: Theme.size-body;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if !root.controlled: Segmented {
+                options: [@tr("Auto"), @tr("Fixed"), @tr("Curve")];
+                current: card.mode;
+                selected(i) => { Fans.set-mode(card.id, i); }
+            }
+            Rectangle { horizontal-stretch: 1; }
         }
         if !root.controlled && card.mode == 1: HorizontalLayout {
             spacing: 12px;
-            Text { text: "Speed"; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+            Text { text: @tr("Speed"); color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
             fan-sl := Slider {
                 horizontal-stretch: 1;
                 minimum: 0;
@@ -298,7 +309,7 @@ component FanCardView inherits Rectangle {
         }
         if !root.controlled && card.mode == 2: HorizontalLayout {
             spacing: 8px;
-            Text { text: "Follow"; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+            Text { text: @tr("Follow"); color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
             Dropdown {
                 horizontal-stretch: 1;
                 options: Fans.sensor-options;
@@ -309,8 +320,8 @@ component FanCardView inherits Rectangle {
         if !root.controlled && card.mode == 2: HorizontalLayout {
             spacing: 6px;
             alignment: start;
-            for p in ["Silent", "Balanced", "Performance"]: Button {
-                text: p;
+            for p[pi] in ["Silent", "Balanced", "Performance"]: Button {
+                text: pi == 0 ? @tr("Silent") : pi == 1 ? @tr("Balanced") : @tr("Performance");
                 variant: "subtle";
                 min-width: 0;
                 clicked => { Fans.preset(card.id, p); }
@@ -334,8 +345,7 @@ component FanGrid inherits VerticalLayout {
         // Equal columns, whatever each card's content would like.
         for c in root.cols: VerticalLayout {
             width: root.col-w;
-            alignment: start;
-            if r * root.cols + c < root.cards.length: FanCardView { card: root.cards[r * root.cols + c]; }
+            if r * root.cols + c < root.cards.length: FanCardView { card: root.cards[r * root.cols + c]; vertical-stretch: 1; }
         }
     }
 }
@@ -347,10 +357,10 @@ component SensorTable inherits VerticalLayout {
     if rows.length == 0: Text { text: root.empty; color: Theme.text-2; font-size: Theme.size-body; }
     if rows.length > 0: HorizontalLayout {
         padding-bottom: 6px;
-        Text { text: "Sensor"; color: Theme.text-2; font-size: Theme.size-caption; horizontal-stretch: 1; }
-        Text { text: "Now"; color: Theme.text-2; font-size: Theme.size-caption; width: 72px; horizontal-alignment: right; }
-        Text { text: "Min"; color: Theme.text-2; font-size: Theme.size-caption; width: 64px; horizontal-alignment: right; }
-        Text { text: "Max"; color: Theme.text-2; font-size: Theme.size-caption; width: 64px; horizontal-alignment: right; }
+        Text { text: @tr("Sensor"); color: Theme.text-2; font-size: Theme.size-caption; horizontal-stretch: 1; }
+        Text { text: @tr("Now"); color: Theme.text-2; font-size: Theme.size-caption; width: 72px; horizontal-alignment: right; }
+        Text { text: @tr("Min"); color: Theme.text-2; font-size: Theme.size-caption; width: 64px; horizontal-alignment: right; }
+        Text { text: @tr("Max"); color: Theme.text-2; font-size: Theme.size-caption; width: 64px; horizontal-alignment: right; }
     }
     for r in rows: Rectangle {
         height: 30px;
@@ -384,7 +394,7 @@ export component FansPage inherits Rectangle {
         drop-shadow-blur: 8px;
         drop-shadow-color: #00000060;
         ghost-text := Text {
-            text: Fans.drop-target > 0 ? "Add " + Fans.drag-name + " to " + Fans.group-options[Fans.drop-target] : Fans.drag-name;
+            text: Fans.drop-target > 0 ? @tr("Add {} to {}", Fans.drag-name, Fans.group-options[Fans.drop-target]) : Fans.drag-name;
             color: Theme.text;
             font-size: Theme.size-body;
             horizontal-alignment: center;
@@ -392,7 +402,7 @@ export component FansPage inherits Rectangle {
         }
     }
     VerticalLayout {
-    PageHeader { title: "Fans & temperatures"; }
+    PageHeader { title: @tr("Fans & temperatures"); }
     ScrollView {
         vertical-stretch: 1;
         VerticalLayout {
@@ -422,27 +432,27 @@ export component FansPage inherits Rectangle {
                     spacing: Theme.space-md;
                     HorizontalLayout {
                         spacing: Theme.space-md;
-                        Text { text: "Fan control"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                        Text { text: @tr("Fan control"); color: Theme.text; font-size: Theme.size-headline; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
                         CheckBox {
                             y: (parent.height - self.height) / 2;
-                            text: Fans.hidden-count > 0 ? "Hide inactive fans (" + Fans.hidden-count + " hidden)" : "Hide inactive fans";
+                            text: Fans.hidden-count > 0 ? @tr("Hide inactive fans ({} hidden)", Fans.hidden-count) : @tr("Hide inactive fans");
                             checked: Fans.hide-inactive;
                             toggled(v) => { Fans.set-hide-inactive(v); }
                         }
-                        Button { text: "New group"; clicked => { Fans.add-group(); } }
+                        Button { text: @tr("New group"); clicked => { Fans.add-group(); } }
                     }
                     if Fans.group-cards.length > 0 && Fans.cards.length > 0: Text {
-                        text: "Drag a fan by its grip onto a group to add it. Inactive fans are the ones that have not turned since Task Manager started and are not controlled.";
+                        text: @tr("Drag a fan by its grip onto a group to add it. Inactive fans are the ones that have not turned since Task Manager started and are not controlled.");
                         color: Theme.text-3;
                         font-size: Theme.size-caption;
                         wrap: word-wrap;
                     }
                     if Fans.cards.length == 0: Text { text: Fans.empty-text; color: Theme.text-2; font-size: Theme.size-body; wrap: word-wrap; }
-                    if Fans.group-cards.length > 0: SectionTitle { text: "Groups"; }
+                    if Fans.group-cards.length > 0: SectionTitle { text: @tr("Groups"); }
                     if Fans.group-cards.length > 0: FanGrid { cards: Fans.group-cards; cols: root.cols; col-w: root.col-w; }
-                    if Fans.group-cards.length > 0 && Fans.cards.length > 0: SectionTitle { text: "Fans"; }
+                    if Fans.group-cards.length > 0 && Fans.cards.length > 0: SectionTitle { text: @tr("Fans"); }
                     FanGrid { cards: Fans.cards; cols: root.cols; col-w: root.col-w; }
-                    Note { text: "A fan in a group follows the group's Auto, Fixed or Curve setting. Fans return to Auto (BIOS control) whenever Task Manager closes. A curve whose temperature sensor disappears runs its fan at 100%."; }
+                    Note { text: @tr("A fan in a group follows the group's Auto, Fixed or Curve setting. Fans return to Auto (BIOS control) whenever Task Manager closes. A curve whose temperature sensor disappears runs its fan at 100%."); }
                 }
             }
             HorizontalLayout {
@@ -455,8 +465,8 @@ export component FansPage inherits Rectangle {
                         padding: Theme.space-lg;
                         spacing: 12px;
                         alignment: start;
-                        Text { text: "Temperatures"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; }
-                        SensorTable { rows: Fans.temps; empty: "No temperature sensors yet."; }
+                        Text { text: @tr("Temperatures"); color: Theme.text; font-size: Theme.size-headline; font-weight: 600; }
+                        SensorTable { rows: Fans.temps; empty: @tr("No temperature sensors yet."); }
                     }
                 }
                 Card {
@@ -466,8 +476,8 @@ export component FansPage inherits Rectangle {
                         padding: Theme.space-lg;
                         spacing: 12px;
                         alignment: start;
-                        Text { text: "Fan speeds"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; }
-                        SensorTable { rows: Fans.speeds; empty: "No fan speed sensors yet."; }
+                        Text { text: @tr("Fan speeds"); color: Theme.text; font-size: Theme.size-headline; font-weight: 600; }
+                        SensorTable { rows: Fans.speeds; empty: @tr("No fan speed sensors yet."); }
                     }
                 }
             }
@@ -486,7 +496,7 @@ export global Limits {
 }
 
 export component LimitsPage inherits VerticalLayout {
-    PageHeader { title: "Network limits"; subtitle: Limits.rows.length > 0 ? Limits.rows.length + " limited" : ""; }
+    PageHeader { title: @tr("Network limits"); subtitle: Limits.rows.length > 0 ? @tr("{} limited", Limits.rows.length) : ""; }
     VerticalLayout {
         padding-left: Theme.space-lg;
         padding-right: Theme.space-lg;
@@ -500,9 +510,9 @@ export component LimitsPage inherits VerticalLayout {
                 alignment: center;
                 spacing: 8px;
                 Icon { source: @image-url("icons/limit.svg"); width: 40px; height: 40px; tint: Theme.text-3; x: (parent.width - self.width) / 2; }
-                Text { text: "No limits yet."; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; horizontal-alignment: center; }
+                Text { text: @tr("No limits yet."); color: Theme.text; font-size: Theme.size-headline; font-weight: 600; horizontal-alignment: center; }
                 Text {
-                    text: "Right-click any app on the Processes page and choose Limit network speed…";
+                    text: @tr("Right-click any app on the Processes page and choose Limit network speed…");
                     color: Theme.text-2;
                     font-size: Theme.size-body;
                     horizontal-alignment: center;
@@ -514,8 +524,8 @@ export component LimitsPage inherits VerticalLayout {
                 HorizontalLayout {
                     padding-bottom: 8px;
                     spacing: 8px;
-                    Text { text: "App"; color: Theme.text-2; font-size: Theme.size-caption; horizontal-stretch: 1; }
-                    for h in ["Processes", "Download limit", "Download now", "Upload limit", "Upload now", "Dropped"]: Text {
+                    Text { text: @tr("App"); color: Theme.text-2; font-size: Theme.size-caption; horizontal-stretch: 1; }
+                    for h in [@tr("Processes"), @tr("Download limit"), @tr("Download now"), @tr("Upload limit"), @tr("Upload now"), @tr("Dropped")]: Text {
                         text: h;
                         width: 104px;
                         color: Theme.text-2;
@@ -547,14 +557,14 @@ export component LimitsPage inherits VerticalLayout {
                             width: 130px;
                             alignment: end;
                             spacing: 4px;
-                            LinkButton { y: 8px; text: "Edit"; clicked => { Limits.edit(r.app); } }
-                            LinkButton { y: 8px; text: "Remove"; tone: Theme.danger-text; clicked => { Limits.remove(r.app); } }
+                            LinkButton { y: 8px; text: @tr("Edit"); clicked => { Limits.edit(r.app); } }
+                            LinkButton { y: 8px; text: @tr("Remove"); tone: Theme.danger-text; clicked => { Limits.remove(r.app); } }
                         }
                     }
                 }
             }
         }
-        Note { text: "Limits use the WinDivert packet driver and need administrator rights. Traffic to this PC itself (loopback) is never limited. Dropping packets over the limit is how TCP apps learn to slow down, so short bursts above the limit are normal."; }
+        Note { text: @tr("Limits use the WinDivert packet driver and need administrator rights. Traffic to this PC itself (loopback) is never limited. Dropping packets over the limit is how TCP apps learn to slow down, so short bursts above the limit are normal."); }
     }
 }
 
@@ -685,7 +695,7 @@ component ColorPicker inherits HorizontalLayout {
             border-width: 1px;
             border-color: Theme.separator-strong;
         }
-        Button { text: "Done"; clicked => { root.done(); } }
+        Button { text: @tr("Done"); clicked => { root.done(); } }
     }
 }
 
@@ -698,9 +708,9 @@ export component OverlayPage inherits VerticalLayout {
     // Color whose picker is open ("" = none).
     property <string> picking;
     PageHeader {
-        title: "Game overlay";
+        title: @tr("Game overlay");
         Button {
-            text: OverlayCfg.visible ? "Hide overlay" : "Show overlay";
+            text: OverlayCfg.visible ? @tr("Hide overlay") : @tr("Show overlay");
             variant: OverlayCfg.visible ? "default" : "primary";
             clicked => { OverlayCfg.toggle-visible(); }
         }
@@ -721,10 +731,10 @@ export component OverlayPage inherits VerticalLayout {
                         padding: Theme.space-lg;
                         spacing: 6px;
                         alignment: start;
-                        Text { text: "Show"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; }
+                        Text { text: @tr("Show"); color: Theme.text; font-size: Theme.size-headline; font-weight: 600; }
                         Rectangle { height: 6px; }
                         Text {
-                            text: "Shown items come first, in the overlay's order. Drag them by the handle to reorder.";
+                            text: @tr("Shown items come first, in the overlay's order. Drag them by the handle to reorder.");
                             color: Theme.text-2;
                             font-size: Theme.size-caption;
                             wrap: word-wrap;
@@ -809,12 +819,12 @@ export component OverlayPage inherits VerticalLayout {
                         padding: Theme.space-lg;
                         spacing: 14px;
                         alignment: start;
-                        Text { text: "Look"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; }
+                        Text { text: @tr("Look"); color: Theme.text; font-size: Theme.size-headline; font-weight: 600; }
                         HorizontalLayout {
                             spacing: 12px;
-                            Text { text: "Layout"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Text { text: @tr("Layout"); width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
                             Segmented {
-                                options: ["List", "Bar"];
+                                options: [@tr("List"), @tr("Bar")];
                                 current: OverlayCfg.layout;
                                 selected(i) => { OverlayCfg.set-layout(i); }
                             }
@@ -822,17 +832,17 @@ export component OverlayPage inherits VerticalLayout {
                         }
                         HorizontalLayout {
                             spacing: 12px;
-                            Text { text: "Position"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Text { text: @tr("Position"); width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
                             Dropdown {
                                 horizontal-stretch: 1;
-                                options: ["Top left", "Top right", "Bottom left", "Bottom right"];
+                                options: [@tr("Top left"), @tr("Top right"), @tr("Bottom left"), @tr("Bottom right")];
                                 current: OverlayCfg.position;
                                 selected(i) => { OverlayCfg.set-position(i); }
                             }
                         }
                         HorizontalLayout {
                             spacing: 12px;
-                            Text { text: "Size"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Text { text: @tr("Size"); width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
                             scale-sl := Slider {
                                 horizontal-stretch: 1;
                                 minimum: 0.75;
@@ -845,7 +855,7 @@ export component OverlayPage inherits VerticalLayout {
                         }
                         HorizontalLayout {
                             spacing: 12px;
-                            Text { text: "Opacity"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Text { text: @tr("Opacity"); width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
                             opacity-sl := Slider {
                                 horizontal-stretch: 1;
                                 minimum: 0.4;
@@ -858,7 +868,7 @@ export component OverlayPage inherits VerticalLayout {
                         }
                         HorizontalLayout {
                             spacing: 12px;
-                            Text { text: "Background"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Text { text: @tr("Background"); width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
                             bg-sl := Slider {
                                 horizontal-stretch: 1;
                                 minimum: 0;
@@ -867,12 +877,12 @@ export component OverlayPage inherits VerticalLayout {
                                 value: OverlayCfg.bg-opacity;
                                 released(v) => { OverlayCfg.set-bg-opacity(v); }
                             }
-                            Text { text: bg-sl.current <= 0.001 ? "None" : round(bg-sl.current * 100) + "%"; width: 44px; color: Theme.text; font-size: Theme.size-body; horizontal-alignment: right; vertical-alignment: center; }
+                            Text { text: bg-sl.current <= 0.001 ? @tr("None") : round(bg-sl.current * 100) + "%"; width: 44px; color: Theme.text; font-size: Theme.size-body; horizontal-alignment: right; vertical-alignment: center; }
                         }
                         HorizontalLayout {
                             spacing: 12px;
-                            Text { text: "Text outline"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
-                            Text { text: "Dark edge around the text, for a see-through background"; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                            Text { text: @tr("Text outline"); width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Text { text: @tr("Dark edge around the text, for a see-through background"); color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
                             Switch {
                                 checked: OverlayCfg.outline;
                                 toggled(v) => { OverlayCfg.set-outline(v); }
@@ -880,9 +890,9 @@ export component OverlayPage inherits VerticalLayout {
                         }
                         HorizontalLayout {
                             spacing: 12px;
-                            Text { text: "Line spacing"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Text { text: @tr("Line spacing"); width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
                             Segmented {
-                                options: ["Compact", "Normal", "Roomy"];
+                                options: [@tr("Compact"), @tr("Normal"), @tr("Roomy")];
                                 current: OverlayCfg.spacing;
                                 selected(i) => { OverlayCfg.set-spacing(i); }
                             }
@@ -890,8 +900,8 @@ export component OverlayPage inherits VerticalLayout {
                         }
                         HorizontalLayout {
                             spacing: 12px;
-                            Text { text: "Game name"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
-                            Text { text: "Show the game's name next to FPS"; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; }
+                            Text { text: @tr("Game name"); width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Text { text: @tr("Show the game's name next to FPS"); color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; }
                             Switch {
                                 checked: OverlayCfg.show-app;
                                 toggled(v) => { OverlayCfg.set-show-app(v); }
@@ -899,7 +909,7 @@ export component OverlayPage inherits VerticalLayout {
                         }
                         HorizontalLayout {
                             spacing: 12px;
-                            Text { text: "Shortcut"; width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                            Text { text: @tr("Shortcut"); width: 96px; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
                             hk := FocusScope {
                                 horizontal-stretch: 1;
                                 height: 32px;
@@ -913,7 +923,7 @@ export component OverlayPage inherits VerticalLayout {
                                     if (!self.has-focus) { OverlayCfg.recording = false; }
                                 }
                                 Button {
-                                    text: OverlayCfg.recording ? "Press keys…" : OverlayCfg.hotkey;
+                                    text: OverlayCfg.recording ? @tr("Press keys…") : OverlayCfg.hotkey;
                                     variant: OverlayCfg.recording ? "primary" : "default";
                                     clicked => {
                                         OverlayCfg.recording = true;
@@ -931,8 +941,8 @@ export component OverlayPage inherits VerticalLayout {
                     padding: Theme.space-lg;
                     spacing: 12px;
                     HorizontalLayout {
-                        Text { text: "Colors"; color: Theme.text; font-size: Theme.size-headline; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
-                        Button { text: "Reset look"; clicked => { OverlayCfg.reset-look(); } }
+                        Text { text: @tr("Colors"); color: Theme.text; font-size: Theme.size-headline; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                        Button { text: @tr("Reset look"); clicked => { OverlayCfg.reset-look(); } }
                     }
                     for c in OverlayCfg.colors: VerticalLayout {
                         spacing: 10px;
@@ -985,10 +995,10 @@ export component OverlayPage inherits VerticalLayout {
                             }
                         }
                     }
-                    Text { text: "Click the color square for a picker, or type #rrggbb and press Enter."; color: Theme.text-3; font-size: Theme.size-caption; }
+                    Text { text: @tr("Click the color square for a picker, or type #rrggbb and press Enter."); color: Theme.text-3; font-size: Theme.size-caption; }
                 }
             }
-            Note { text: "The overlay works over games in windowed or borderless mode. Exclusive fullscreen games draw over every other window, so switch them to borderless. FPS is counted for DirectX games (9 to 12) and needs administrator rights."; }
+            Note { text: @tr("The overlay works over games in windowed or borderless mode. Exclusive fullscreen games draw over every other window, so switch them to borderless. FPS is counted for DirectX games (9 to 12) and needs administrator rights."); }
         }
     }
 }
@@ -1006,19 +1016,27 @@ export global SettingsCfg {
     in property <string> update-text;
     in property <bool> update-available;
     in property <bool> checking;
+    // Installing the update: download share (0..1), -1 while unpacking.
+    in property <bool> installing;
+    in property <float> install-progress;
+    in property <bool> can-install;
     callback set-always-on-top(bool);
     callback set-run-in-background(bool);
     callback set-run-at-startup(bool);
+    in property <[string]> language-options;
+    in property <int> language-index;
+    callback set-language(int);
     callback set-check-updates(bool);
     callback check-now();
     callback open-update();
+    callback install-update();
 }
 
 export component SettingsPage inherits VerticalLayout {
     in property <[string]> interval-options;
     in-out property <int> interval-index;
     callback interval-selected(int);
-    PageHeader { title: "Settings"; }
+    PageHeader { title: @tr("Settings"); }
     VerticalLayout {
         padding-left: Theme.space-lg;
         padding-right: Theme.space-lg;
@@ -1031,7 +1049,17 @@ export component SettingsPage inherits VerticalLayout {
                 padding: Theme.space-lg;
                 spacing: 16px;
                 HorizontalLayout {
-                    Text { text: "Update speed"; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: @tr("Language"); color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; }
+                    Dropdown {
+                        width: 220px;
+                        options: SettingsCfg.language-options;
+                        current: SettingsCfg.language-index;
+                        selected(i) => { SettingsCfg.set-language(i); }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.separator; }
+                HorizontalLayout {
+                    Text { text: @tr("Update speed"); color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; }
                     Dropdown {
                         width: 140px;
                         options: root.interval-options;
@@ -1041,7 +1069,7 @@ export component SettingsPage inherits VerticalLayout {
                 }
                 Rectangle { height: 1px; background: Theme.separator; }
                 HorizontalLayout {
-                    Text { text: "Always on top"; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: @tr("Always on top"); color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; }
                     Switch {
                         checked: SettingsCfg.always-on-top;
                         toggled(v) => { SettingsCfg.set-always-on-top(v); }
@@ -1053,9 +1081,9 @@ export component SettingsPage inherits VerticalLayout {
                     VerticalLayout {
                         horizontal-stretch: 1;
                         spacing: 2px;
-                        Text { text: "Keep running in the background"; color: Theme.text; font-size: Theme.size-body; }
+                        Text { text: @tr("Keep running in the background"); color: Theme.text; font-size: Theme.size-body; }
                         Text {
-                            text: "Closing the window leaves Task Manager in the notification area, so fan curves, network limits and the game overlay keep working. Exit from its icon's menu.";
+                            text: @tr("Closing the window leaves Task Manager in the notification area, so fan curves, network limits and the game overlay keep working. Exit from its icon's menu.");
                             color: Theme.text-2;
                             font-size: Theme.size-caption;
                             wrap: word-wrap;
@@ -1072,9 +1100,9 @@ export component SettingsPage inherits VerticalLayout {
                     VerticalLayout {
                         horizontal-stretch: 1;
                         spacing: 2px;
-                        Text { text: "Run at startup"; color: Theme.text; font-size: Theme.size-body; }
+                        Text { text: @tr("Run at startup"); color: Theme.text; font-size: Theme.size-body; }
                         Text {
-                            text: "Starts in the notification area when you sign in to Windows, without a UAC prompt.";
+                            text: @tr("Starts in the notification area when you sign in to Windows, without a UAC prompt.");
                             color: Theme.text-2;
                             font-size: Theme.size-caption;
                             wrap: word-wrap;
@@ -1091,22 +1119,43 @@ export component SettingsPage inherits VerticalLayout {
                     VerticalLayout {
                         horizontal-stretch: 1;
                         spacing: 2px;
-                        Text { text: "Check for updates"; color: Theme.text; font-size: Theme.size-body; }
+                        Text { text: @tr("Check for updates"); color: Theme.text; font-size: Theme.size-body; }
                         Text {
-                            text: SettingsCfg.update-text != "" ? SettingsCfg.update-text : "Looks for a newer version on GitHub when Task Manager starts.";
-                            color: SettingsCfg.update-available ? Theme.accent : Theme.text-2;
+                            text: SettingsCfg.installing
+                                ? (SettingsCfg.install-progress < 0 ? @tr("Installing… Task Manager restarts when done.") : @tr("Downloading… {}%", round(SettingsCfg.install-progress * 100)))
+                                : SettingsCfg.update-text != "" ? SettingsCfg.update-text : @tr("Looks for a newer version on GitHub when Task Manager starts.");
+                            color: SettingsCfg.update-available || SettingsCfg.installing ? Theme.accent : Theme.text-2;
                             font-size: Theme.size-caption;
                             wrap: word-wrap;
                         }
+                        if SettingsCfg.installing: Rectangle {
+                            height: 4px;
+                            border-radius: 2px;
+                            background: Theme.surface-2;
+                            Rectangle {
+                                x: 0;
+                                width: SettingsCfg.install-progress < 0 ? parent.width : parent.width * SettingsCfg.install-progress;
+                                border-radius: 2px;
+                                background: Theme.accent;
+                                animate width { duration: 150ms; }
+                            }
+                        }
                     }
                     if SettingsCfg.update-available: Button {
-                        text: "Download";
-                        variant: "primary";
+                        text: @tr("What's new");
                         clicked => { SettingsCfg.open-update(); }
                     }
+                    if SettingsCfg.update-available: Button {
+                        text: SettingsCfg.can-install ? @tr("Update now") : @tr("Download");
+                        variant: "primary";
+                        enabled: !SettingsCfg.installing;
+                        clicked => {
+                            if SettingsCfg.can-install { SettingsCfg.install-update(); } else { SettingsCfg.open-update(); }
+                        }
+                    }
                     Button {
-                        text: SettingsCfg.checking ? "Checking…" : "Check now";
-                        enabled: !SettingsCfg.checking;
+                        text: SettingsCfg.checking ? @tr("Checking…") : @tr("Check now");
+                        enabled: !SettingsCfg.checking && !SettingsCfg.installing;
                         clicked => { SettingsCfg.check-now(); }
                     }
                     Switch {
@@ -1117,13 +1166,13 @@ export component SettingsPage inherits VerticalLayout {
                 }
                 Rectangle { height: 1px; background: Theme.separator; }
                 HorizontalLayout {
-                    Text { text: "Administrator"; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: @tr("Administrator"); color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; }
                     Text { text: SettingsCfg.admin-text; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
                 }
                 Rectangle { height: 1px; background: Theme.separator; }
                 HorizontalLayout {
-                    Text { text: "Theme"; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; }
-                    Text { text: "Follows Windows (light or dark mode and accent color)"; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
+                    Text { text: @tr("Theme"); color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: @tr("Follows Windows (light or dark mode and accent color)"); color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; }
                 }
             }
         }
@@ -1148,7 +1197,7 @@ component OverlayGraph inherits Rectangle {
     VerticalLayout {
         spacing: 2px * root.s;
         HorizontalLayout {
-            Text { stroke: root.stroke-color; stroke-width: root.stroke-w; stroke-style: outside; text: "FRAME TIME"; color: root.label-color; font-size: 10px * root.s; font-weight: 600; }
+            Text { stroke: root.stroke-color; stroke-width: root.stroke-w; stroke-style: outside; text: @tr("FRAME TIME"); color: root.label-color; font-size: 10px * root.s; font-weight: 600; }
             Rectangle { horizontal-stretch: 1; }
             Text { stroke: root.stroke-color; stroke-width: root.stroke-w; stroke-style: outside; text: root.label; color: root.value-color; font-size: 11px * root.s; font-weight: 600; }
         }
@@ -1202,7 +1251,7 @@ export component OverlayWindow inherits Window {
     in property <length> list-width: 220px;
     // Height of one row in the list, before scaling.
     in property <length> line-h: 23px;
-    title: "Task Manager overlay";
+    title: @tr("Task Manager overlay");
     no-frame: true;
     always-on-top: true;
     background: root.key-color;

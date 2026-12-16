@@ -270,7 +270,8 @@ component DetailsPanel inherits Rectangle {
                 width: 32px;
                 height: 32px;
                 border-radius: 8px;
-                y: 0;
+                // Centered on the title and subtitle beside it.
+                y: (parent.height - self.height) / 2;
                 icon: Procs.panel-icon;
                 has-icon: Procs.panel-has-icon;
                 letter: Procs.panel-letter;
@@ -282,35 +283,40 @@ component DetailsPanel inherits Rectangle {
                 Text { text: Procs.panel-subtitle; color: Theme.text-2; font-size: Theme.size-caption; overflow: elide; }
             }
             IconButton {
+                y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/close.svg");
-                tooltip: "Close details";
+                tooltip: @tr("Close details");
                 clicked => { Procs.close-panel(); }
             }
         }
         Rectangle { height: 1px; background: Theme.separator; }
         ScrollView {
             vertical-stretch: 1;
+            // Only ever scrolls down: the content takes the panel's width.
+            content-width: self.visible-width;
             VerticalLayout {
                 padding: Theme.space-md;
                 spacing: Theme.space-md;
                 if Procs.panel-exited || Procs.panel-note != "": Text {
-                    text: Procs.panel-exited ? "This process has exited." : Procs.panel-note;
+                    text: Procs.panel-exited ? @tr("This process has exited.") : Procs.panel-note;
                     color: Theme.text-2;
                     font-size: Theme.size-body;
                     wrap: word-wrap;
                 }
-                for row[r] in Procs.panel-exited ? 0 : 2: HorizontalLayout {
-                    spacing: 8px;
-                    for m[c] in [Procs.panel-metrics[r * 2], Procs.panel-metrics[r * 2 + 1]]: Rectangle {
-                        background: Theme.surface-2;
-                        border-radius: Theme.radius-sm;
-                        horizontal-stretch: 1;
-                        height: 52px;
-                        VerticalLayout {
-                            padding: 8px;
-                            spacing: 2px;
-                            Text { text: m.label; color: Theme.text-2; font-size: 11px; }
-                            Text { text: m.value; color: Theme.text; font-size: Theme.size-body; font-weight: 600; overflow: elide; }
+                // CPU, memory, disk and GPU, one per line.
+                if !Procs.panel-exited: Rectangle {
+                    background: Theme.surface-2;
+                    border-radius: Theme.radius-sm;
+                    VerticalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        padding-top: 4px;
+                        padding-bottom: 4px;
+                        for m[i] in Procs.panel-metrics: HorizontalLayout {
+                            height: 30px;
+                            spacing: 8px;
+                            Text { text: m.label; color: Theme.text-2; font-size: Theme.size-body; vertical-alignment: center; horizontal-stretch: 1; }
+                            Text { text: m.value; color: Theme.text; font-size: Theme.size-body; font-weight: 600; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
                         }
                     }
                 }
@@ -334,7 +340,7 @@ component DetailsPanel inherits Rectangle {
                 }
                 if Procs.panel-command-line != "": VerticalLayout {
                     spacing: 6px;
-                    SectionTitle { text: "Command line"; }
+                    SectionTitle { text: @tr("Command line"); }
                     Rectangle {
                         background: Theme.surface-2;
                         border-radius: Theme.radius-sm;
@@ -366,12 +372,12 @@ component DetailsPanel inherits Rectangle {
                 spacing: 8px;
                 alignment: end;
                 more := Button {
-                    text: "More actions";
+                    text: @tr("More actions");
                     enabled: !Procs.panel-exited;
                     clicked => { Procs.panel-more(self.absolute-position.x, self.absolute-position.y - 8px); }
                 }
                 Button {
-                    text: "End task";
+                    text: @tr("End task");
                     variant: "danger";
                     enabled: !Procs.panel-exited && !Procs.panel-protected;
                     clicked => { Procs.panel-end(); }
@@ -391,16 +397,16 @@ export component ProcessesPage inherits Rectangle {
     property <bool> show-status: root.width - pad - (docked ? panel-w + Theme.space-md : 0px) >= cols-min + 116px + 120px;
     VerticalLayout {
     PageHeader {
-        title: "Processes";
-        subtitle: Procs.running + " running";
+        title: @tr("Processes");
+        subtitle: @tr("{} running", Procs.running);
         CheckBox {
-            text: "Group by type";
+            text: @tr("Group by type");
             checked: Procs.grouped;
             toggled(v) => { Procs.set-grouped(v); }
         }
         TextField {
             width: 280px;
-            placeholder: "Search name, window or PID";
+            placeholder: @tr("Search name, window or PID");
             icon: @image-url("icons/search.svg");
             has-icon: true;
             text <=> Procs.query;
@@ -430,13 +436,13 @@ export component ProcessesPage inherits Rectangle {
                     Rectangle {
                         height: 56px;
                         HorizontalLayout {
-                            HeaderCell { key: "name"; label: "Name"; align-right: false; horizontal-stretch: 1; min-width: 160px; }
-                            if root.show-status: HeaderCell { key: "status"; label: "Status"; align-right: false; sortable: false; width: 116px; }
-                            HeaderCell { key: "pid"; label: "PID"; width: 70px; }
-                            HeaderCell { key: "cpu"; label: "CPU"; total: Procs.total-cpu; width: 76px; }
-                            HeaderCell { key: "memory"; label: "Memory"; total: Procs.total-mem; width: 96px; }
-                            HeaderCell { key: "disk"; label: "Disk"; total: Procs.total-disk; width: 96px; }
-                            if Procs.has-gpu: HeaderCell { key: "gpu"; label: "GPU"; total: Procs.total-gpu; width: 70px; }
+                            HeaderCell { key: "name"; label: @tr("Name"); align-right: false; horizontal-stretch: 1; min-width: 160px; }
+                            if root.show-status: HeaderCell { key: "status"; label: @tr("Status"); align-right: false; sortable: false; width: 116px; }
+                            HeaderCell { key: "pid"; label: @tr("PID"); width: 70px; }
+                            HeaderCell { key: "cpu"; label: @tr("CPU"); total: Procs.total-cpu; width: 76px; }
+                            HeaderCell { key: "memory"; label: @tr("Memory"); total: Procs.total-mem; width: 96px; }
+                            HeaderCell { key: "disk"; label: @tr("Disk"); total: Procs.total-disk; width: 96px; }
+                            if Procs.has-gpu: HeaderCell { key: "gpu"; label: @tr("GPU"); total: Procs.total-gpu; width: 70px; }
                         }
                         Rectangle { y: parent.height - 1px; height: 1px; background: Theme.separator-strong; }
                     }

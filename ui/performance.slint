@@ -219,7 +219,7 @@ component BarView inherits VerticalLayout {
 export component PerformancePage inherits VerticalLayout {
     // Taller window (e.g. maximized): taller charts.
     property <float> grow: clamp((root.height - 520px) / 300px, 1, 2.2);
-    PageHeader { title: "Performance"; }
+    PageHeader { title: @tr("Performance"); }
     HorizontalLayout {
         padding-left: Theme.space-lg;
         padding-right: Theme.space-lg;
@@ -284,7 +284,7 @@ export component PerformancePage inherits VerticalLayout {
                     }
                     if Perf.cores.length > 0: VerticalLayout {
                         spacing: 8px;
-                        SectionTitle { text: "Logical processors"; }
+                        SectionTitle { text: @tr("Logical processors"); }
                         // Per-core grid, up to 8 per row.
                         for row[r] in ceil(Perf.cores.length / 8): HorizontalLayout {
                             spacing: 6px;

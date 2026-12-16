@@ -24,7 +24,7 @@ export global Shell {
     in property <string> status-limits;
     in property <bool> elevated: true;
     in property <bool> paused;
-    in property <[string]> interval-options: ["0.5 s", "1 s", "2 s", "5 s"];
+    in property <[string]> interval-options: [@tr("0.5 s"), @tr("1 s"), @tr("2 s"), @tr("5 s")];
     in-out property <int> interval-index: 1;
     in property <bool> loading: true;
 
@@ -196,7 +196,7 @@ component MenuPanel inherits Rectangle {
 }
 
 export component AppWindow inherits Window {
-    title: "Task Manager";
+    title: @tr("Task Manager");
     icon: @image-url("../icons/icon.png");
     no-frame: true;
     background: Theme.bg;
@@ -240,7 +240,7 @@ export component AppWindow inherits Window {
                                 tint: Theme.accent;
                             }
                             Text {
-                                text: "Task Manager";
+                                text: @tr("Task Manager");
                                 color: Theme.text;
                                 font-size: Theme.size-headline;
                                 font-weight: 600;
@@ -252,28 +252,28 @@ export component AppWindow inherits Window {
                         }
                     }
                     Rectangle { height: 8px; }
-                    NavItem { compact: compact; icon: @image-url("icons/list.svg"); text: "Processes"; active: Shell.page == "processes"; clicked => { Shell.navigate("processes"); } }
-                    NavItem { compact: compact; icon: @image-url("icons/chart.svg"); text: "Performance"; active: Shell.page == "performance"; clicked => { Shell.navigate("performance"); } }
-                    NavItem { compact: compact; icon: @image-url("icons/rocket.svg"); text: "Startup apps"; active: Shell.page == "startup"; clicked => { Shell.navigate("startup"); } }
-                    NavItem { compact: compact; icon: @image-url("icons/users.svg"); text: "Users"; active: Shell.page == "users"; clicked => { Shell.navigate("users"); } }
-                    NavItem { compact: compact; icon: @image-url("icons/details.svg"); text: "Details"; active: Shell.page == "details"; clicked => { Shell.navigate("details"); } }
-                    NavItem { compact: compact; icon: @image-url("icons/services.svg"); text: "Services"; active: Shell.page == "services"; clicked => { Shell.navigate("services"); } }
+                    NavItem { compact: compact; icon: @image-url("icons/list.svg"); text: @tr("Processes"); active: Shell.page == "processes"; clicked => { Shell.navigate("processes"); } }
+                    NavItem { compact: compact; icon: @image-url("icons/chart.svg"); text: @tr("Performance"); active: Shell.page == "performance"; clicked => { Shell.navigate("performance"); } }
+                    NavItem { compact: compact; icon: @image-url("icons/rocket.svg"); text: @tr("Startup apps"); active: Shell.page == "startup"; clicked => { Shell.navigate("startup"); } }
+                    NavItem { compact: compact; icon: @image-url("icons/users.svg"); text: @tr("Users"); active: Shell.page == "users"; clicked => { Shell.navigate("users"); } }
+                    NavItem { compact: compact; icon: @image-url("icons/details.svg"); text: @tr("Details"); active: Shell.page == "details"; clicked => { Shell.navigate("details"); } }
+                    NavItem { compact: compact; icon: @image-url("icons/services.svg"); text: @tr("Services"); active: Shell.page == "services"; clicked => { Shell.navigate("services"); } }
                     Rectangle {
                         height: 17px;
                         Rectangle { height: 1px; x: 8px; width: parent.width - 16px; background: Theme.separator; }
                     }
-                    NavItem { compact: compact; icon: @image-url("icons/fan.svg"); text: "Fans"; active: Shell.page == "fans"; clicked => { Shell.navigate("fans"); } }
-                    NavItem { compact: compact; icon: @image-url("icons/gauge.svg"); text: "Network limits"; active: Shell.page == "limits"; clicked => { Shell.navigate("limits"); } }
-                    NavItem { compact: compact; icon: @image-url("icons/gamepad.svg"); text: "Game overlay"; active: Shell.page == "overlay"; clicked => { Shell.navigate("overlay"); } }
+                    NavItem { compact: compact; icon: @image-url("icons/fan.svg"); text: @tr("Fans"); active: Shell.page == "fans"; clicked => { Shell.navigate("fans"); } }
+                    NavItem { compact: compact; icon: @image-url("icons/gauge.svg"); text: @tr("Network limits"); active: Shell.page == "limits"; clicked => { Shell.navigate("limits"); } }
+                    NavItem { compact: compact; icon: @image-url("icons/gamepad.svg"); text: @tr("Game overlay"); active: Shell.page == "overlay"; clicked => { Shell.navigate("overlay"); } }
                     Rectangle { vertical-stretch: 1; }
-                    NavItem { compact: compact; icon: @image-url("icons/settings.svg"); text: "Settings"; active: Shell.page == "settings"; clicked => { Shell.navigate("settings"); } }
+                    NavItem { compact: compact; icon: @image-url("icons/settings.svg"); text: @tr("Settings"); active: Shell.page == "settings"; clicked => { Shell.navigate("settings"); } }
                 }
             }
             // Page
             page-area := Rectangle {
                 x: sidebar.width; y: 0; width: root.width - sidebar.width; height: root.height - 32px;
                 if Shell.loading: Text {
-                    text: "Collecting first sample…";
+                    text: @tr("Collecting first sample…");
                     color: Theme.text-2;
                     font-size: Theme.size-body;
                     horizontal-alignment: center;
@@ -334,10 +334,10 @@ export component AppWindow inherits Window {
                 if Shell.status-gpu != "": Text { text: Shell.status-gpu; color: Theme.text-2; font-size: Theme.size-caption; vertical-alignment: center; }
                 if Shell.status-limits != "": Text { text: Shell.status-limits; color: Theme.text-2; font-size: Theme.size-caption; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
-                if !Shell.elevated: Text { text: "Not administrator"; color: Theme.text-3; font-size: Theme.size-caption; vertical-alignment: center; }
+                if !Shell.elevated: Text { text: @tr("Not administrator"); color: Theme.text-3; font-size: Theme.size-caption; vertical-alignment: center; }
                 HorizontalLayout {
                     spacing: 8px;
-                    Text { text: "Update every"; color: Theme.text-2; font-size: Theme.size-caption; vertical-alignment: center; }
+                    Text { text: @tr("Update every"); color: Theme.text-2; font-size: Theme.size-caption; vertical-alignment: center; }
                     Dropdown {
                         y: 3px;
                         height: 26px;
@@ -349,7 +349,7 @@ export component AppWindow inherits Window {
                 }
                 LinkButton {
                     y: 4px;
-                    text: Shell.paused ? "Resume" : "Pause";
+                    text: Shell.paused ? @tr("Resume") : @tr("Pause");
                     clicked => { Shell.toggle-pause(); }
                 }
             }
@@ -371,13 +371,13 @@ export component AppWindow inherits Window {
         y: 0;
         width: 138px;
         height: 32px;
-        WindowButton { label: "Minimize"; icon: @image-url("icons/win-min.svg"); clicked => { Shell.minimize(); } }
+        WindowButton { label: @tr("Minimize"); icon: @image-url("icons/win-min.svg"); clicked => { Shell.minimize(); } }
         WindowButton {
-            label: Shell.maximized ? "Restore" : "Maximize";
+            label: Shell.maximized ? @tr("Restore") : @tr("Maximize");
             icon: Shell.maximized ? @image-url("icons/win-restore.svg") : @image-url("icons/win-max.svg");
             clicked => { Shell.toggle-maximize(); }
         }
-        WindowButton { label: "Close"; close: true; icon: @image-url("icons/win-close.svg"); clicked => { Shell.close(); } }
+        WindowButton { label: @tr("Close"); close: true; icon: @image-url("icons/win-close.svg"); clicked => { Shell.close(); } }
     }
 
     // Resize borders (the window has no Windows frame).
@@ -482,7 +482,7 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                         spacing: 8px;
                         alignment: end;
-                        Button { text: "Cancel"; enabled: !Shell.dialog-busy; clicked => { Shell.dialog-cancel(); } }
+                        Button { text: @tr("Cancel"); enabled: !Shell.dialog-busy; clicked => { Shell.dialog-cancel(); } }
                         Button {
                             text: Shell.dialog-confirm;
                             variant: Shell.dialog-danger ? "danger" : "primary";
@@ -524,28 +524,28 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                         spacing: 10px;
                         Icon { source: @image-url("icons/limit.svg"); width: 18px; height: 18px; y: 3px; tint: Theme.accent; }
-                        Text { text: "Limit network speed"; color: Theme.text; font-size: 17px; font-weight: 600; }
+                        Text { text: @tr("Limit network speed"); color: Theme.text; font-size: 17px; font-weight: 600; }
                     }
                     Text {
-                        text: "Applies to every running and future " + Shell.limit-app + " process. Limits last until Task Manager closes.";
+                        text: @tr("Applies to every running and future {} process. Limits last until Task Manager closes.", Shell.limit-app);
                         color: Theme.text-2;
                         font-size: Theme.size-body;
                         wrap: word-wrap;
                     }
-                    LimitLine { label: "Download"; on <=> Shell.limit-down-on; amount <=> Shell.limit-down; unit <=> Shell.limit-down-unit; }
-                    LimitLine { label: "Upload"; on <=> Shell.limit-up-on; amount <=> Shell.limit-up; unit <=> Shell.limit-up-unit; }
+                    LimitLine { label: @tr("Download"); on <=> Shell.limit-down-on; amount <=> Shell.limit-down; unit <=> Shell.limit-down-unit; }
+                    LimitLine { label: @tr("Upload"); on <=> Shell.limit-up-on; amount <=> Shell.limit-up; unit <=> Shell.limit-up-unit; }
                     Rectangle { height: 4px; }
                     HorizontalLayout {
                         spacing: 8px;
                         if Shell.limit-has-current: Button {
-                            text: "Remove limit";
+                            text: @tr("Remove limit");
                             enabled: !Shell.limit-busy;
                             clicked => { Shell.limit-remove(); }
                         }
                         Rectangle { horizontal-stretch: 1; }
-                        Button { text: "Cancel"; enabled: !Shell.limit-busy; clicked => { Shell.limit-cancel(); } }
+                        Button { text: @tr("Cancel"); enabled: !Shell.limit-busy; clicked => { Shell.limit-cancel(); } }
                         Button {
-                            text: "Apply";
+                            text: @tr("Apply");
                             variant: "primary";
                             enabled: !Shell.limit-busy && (Shell.limit-down-on || Shell.limit-up-on);
                             clicked => { Shell.limit-apply(); }

@@ -134,7 +134,7 @@ fn lines(ui: &Ui, page: &str) -> (Vec<Line>, Option<String>, String) {
     let data = &st.tables_data;
     match page {
         "startup" => match &data.startup {
-            None => (vec![], None, "Loading…".into()),
+            None => (vec![], None, crate::i18n::tr("Loading…").into()),
             Some(Err(e)) => (vec![], Some(e.clone()), String::new()),
             Some(Ok(items)) => {
                 let lines = items
@@ -144,7 +144,7 @@ fn lines(ui: &Ui, page: &str) -> (Vec<Line>, Option<String>, String) {
                         cells: vec![
                             it.name.clone(),
                             if it.publisher.is_empty() { "—".into() } else { it.publisher.clone() },
-                            if it.enabled { "Enabled".into() } else { "Disabled".into() },
+                            if it.enabled { crate::i18n::tr("Enabled").into() } else { crate::i18n::tr("Disabled").into() },
                             it.source.clone(),
                         ],
                         sort: vec![t(&it.name), t(&it.publisher), n(it.enabled as u8), t(&it.source)],
@@ -154,7 +154,7 @@ fn lines(ui: &Ui, page: &str) -> (Vec<Line>, Option<String>, String) {
                         dim: !it.enabled,
                     })
                     .collect();
-                (lines, None, "No startup apps.".into())
+                (lines, None, crate::i18n::tr("No startup apps.").into())
             }
         },
         "users" => {
@@ -187,7 +187,7 @@ fn lines(ui: &Ui, page: &str) -> (Vec<Line>, Option<String>, String) {
                     dim: false,
                 })
                 .collect();
-            (lines, None, "Loading…".into())
+            (lines, None, crate::i18n::tr("Loading…").into())
         }
         "details" => {
             let Some(snap) = st.snap.clone() else { return (vec![], None, String::new()) };
@@ -201,7 +201,7 @@ fn lines(ui: &Ui, page: &str) -> (Vec<Line>, Option<String>, String) {
                     let mut cells = vec![
                         p.name.clone(),
                         p.pid.to_string(),
-                        status.to_string(),
+                        crate::i18n::tr(status),
                         p.user.clone().unwrap_or_else(|| "—".into()),
                         p.session.map(|s| s.to_string()).unwrap_or_else(|| "—".into()),
                         format::pct1(p.cpu),
@@ -240,10 +240,10 @@ fn lines(ui: &Ui, page: &str) -> (Vec<Line>, Option<String>, String) {
                     }
                 })
                 .collect();
-            (lines, None, "No processes match.".into())
+            (lines, None, crate::i18n::tr("No processes match.").into())
         }
         _ => match &data.services {
-            None => (vec![], None, "Loading…".into()),
+            None => (vec![], None, crate::i18n::tr("Loading…").into()),
             Some(Err(e)) => (vec![], Some(e.clone()), String::new()),
             Some(Ok(list)) => {
                 let lines = list
@@ -254,8 +254,8 @@ fn lines(ui: &Ui, page: &str) -> (Vec<Line>, Option<String>, String) {
                             s.name.clone(),
                             if s.pid > 0 { s.pid.to_string() } else { String::new() },
                             s.display_name.clone(),
-                            s.state.clone(),
-                            s.start_type.clone(),
+                            crate::i18n::tr(&s.state),
+                            crate::i18n::tr(&s.start_type),
                         ],
                         sort: vec![t(&s.name), n(s.pid), t(&s.display_name), t(&s.state), t(&s.start_type)],
                         heat: vec![],
@@ -264,7 +264,7 @@ fn lines(ui: &Ui, page: &str) -> (Vec<Line>, Option<String>, String) {
                         dim: s.state != "Running",
                     })
                     .collect();
-                (lines, None, "No services match.".into())
+                (lines, None, crate::i18n::tr("No services match.").into())
             }
         },
     }
@@ -304,7 +304,7 @@ pub fn refresh(ui: &Rc<Ui>) {
         .iter()
         .map(|c| TableColumn {
             key: c.key.into(),
-            label: c.label.into(),
+            label: crate::i18n::tr(c.label).into(),
             total: SharedString::new(),
             width: c.width,
             align: c.right as i32,
@@ -335,15 +335,15 @@ pub fn refresh(ui: &Rc<Ui>) {
     let count = rows.len();
 
     let (title, subtitle, placeholder) = match page.as_str() {
-        "startup" => ("Startup apps", format!("{count} apps"), "Search startup apps"),
-        "users" => ("Users", format!("{count} signed in"), ""),
-        "details" => ("Details", format!("{count} processes"), "Search name, PID, user or path"),
-        _ => ("Services", format!("{count} services"), "Search services"),
+        "startup" => ("Startup apps", crate::i18n::trf("{} apps", &[&count]), "Search startup apps"),
+        "users" => ("Users", crate::i18n::trf("{} signed in", &[&count]), ""),
+        "details" => ("Details", crate::i18n::trf("{} processes", &[&count]), "Search name, PID, user or path"),
+        _ => ("Services", crate::i18n::trf("{} services", &[&count]), "Search services"),
     };
-    g.set_title(title.into());
+    g.set_title(crate::i18n::tr(title).into());
     g.set_subtitle(subtitle.into());
     g.set_has_search(page != "users");
-    g.set_search_placeholder(placeholder.into());
+    g.set_search_placeholder(crate::i18n::tr(placeholder).into());
     g.set_empty_text(empty.into());
     g.set_error(error.unwrap_or_default().into());
     g.set_fixed_width(fixed);
@@ -377,10 +377,10 @@ pub fn refresh(ui: &Rc<Ui>) {
         _ => (String::new(), false, false, String::new(), false),
     };
     drop(st);
-    g.set_action1(a1.into());
+    g.set_action1(crate::i18n::tr(&a1).into());
     g.set_action1_enabled(a1_on);
     g.set_action1_danger(a1_danger);
-    g.set_action2(a2.into());
+    g.set_action2(crate::i18n::tr(&a2).into());
     g.set_action2_enabled(a2_on);
     ui.st.borrow_mut().tables.entry(page).or_default().keys = lines.into_iter().map(|l| l.key).collect();
 }
@@ -469,7 +469,14 @@ fn toggle_startup(ui: &Rc<Ui>, key: &str) {
     let Some(it) = item else { return };
     match startup::set_enabled(&it.id, !it.enabled) {
         Ok(()) => {
-            ui.toast(format!("{} {} start with Windows", it.name, if it.enabled { "won't" } else { "will" }), false);
+            ui.toast(
+                if it.enabled {
+                    crate::i18n::trf("{} won't start with Windows", &[&it.name])
+                } else {
+                    crate::i18n::trf("{} will start with Windows", &[&it.name])
+                },
+                false,
+            );
             if let Some(Ok(list)) = &mut ui.st.borrow_mut().tables_data.startup {
                 if let Some(x) = list.iter_mut().find(|x| x.id == it.id) {
                     x.enabled = !it.enabled;
@@ -500,7 +507,7 @@ fn service_action(ui: &Rc<Ui>, name: String, action: &'static str) {
                 super::with_ui(|ui| {
                     match r {
                         Ok(()) => ui.toast(
-                            format!("{display}: {}", match action { "start" => "started", "stop" => "stopped", _ => "restarted" }),
+                            crate::i18n::trf(match action { "start" => "{}: started", "stop" => "{}: stopped", _ => "{}: restarted" }, &[&display]),
                             false,
                         ),
                         Err(e) => ui.toast(e, true),
@@ -521,7 +528,7 @@ fn service_action(ui: &Rc<Ui>, name: String, action: &'static str) {
     }
     let display = s_display(&ui.st.borrow().tables_data, &name);
     ui.confirm(
-        format!("{} {display}?", if action == "stop" { "Stop" } else { "Restart" }),
+        crate::i18n::trf(if action == "stop" { "Stop {}?" } else { "Restart {}?" }, &[&display]),
         "Apps and Windows features that depend on this service may stop working until it runs again.",
         if action == "stop" { "Stop service" } else { "Restart service" },
         action == "stop",

@@ -80,7 +80,7 @@ pub fn refresh(ui: &Rc<Ui>) {
     procs_g.set_total_mem(format::pct(mem_pct as f32).into());
     procs_g.set_total_disk(format::rate(snap.disk_io.read_per_sec + snap.disk_io.write_per_sec).into());
     procs_g.set_total_gpu(snap.gpu.as_ref().map(|g| format::pct(g.usage)).unwrap_or_default().into());
-    procs_g.set_empty_text(if q.is_empty() { "".into() } else { format!("No processes match “{q}”.").into() });
+    procs_g.set_empty_text(if q.is_empty() { "".into() } else { crate::i18n::trf("No processes match “{}”.", &[&q]).into() });
 
     if let Some((pid, start)) = panel {
         let row = snap.processes.iter().find(|p| p.pid == pid && p.start_time == start).cloned();
@@ -93,7 +93,7 @@ fn to_row(ui: &Ui, st: &super::State, r: &Row, selected: bool, has_gpu: bool) ->
         Row::Heading { section, count } => ProcRow {
             kind: 0,
             key: r.key().into(),
-            label: section.label().into(),
+            label: crate::i18n::tr(section.label()).into(),
             count: *count as i32,
             ..Default::default()
         },
@@ -117,7 +117,7 @@ fn to_row(ui: &Ui, st: &super::State, r: &Row, selected: bool, has_gpu: bool) ->
                 letter,
                 tile,
                 pid: if g.procs.len() == 1 { first.pid.to_string().into() } else { SharedString::new() },
-                status: status_text(suspended, efficiency).into(),
+                status: crate::i18n::tr(status_text(suspended, efficiency)).into(),
                 suspended,
                 efficiency,
                 limited: lim.is_some(),
@@ -150,7 +150,7 @@ fn to_row(ui: &Ui, st: &super::State, r: &Row, selected: bool, has_gpu: bool) ->
                 letter,
                 tile,
                 pid: p.pid.to_string().into(),
-                status: status_text(suspended, efficiency).into(),
+                status: crate::i18n::tr(status_text(suspended, efficiency)).into(),
                 suspended,
                 efficiency,
                 limited: st.limits.contains_key(&p.name.to_lowercase()),
@@ -203,15 +203,15 @@ fn render_panel(ui: &Rc<Ui>, pid: u32, row: Option<&ProcessRow>) {
     g.set_panel_protected_note(
         details
             .and_then(|d| d.protected_reason.clone())
-            .unwrap_or_else(|| "Task Manager protects this process.".into())
+            .unwrap_or_else(|| crate::i18n::tr("Task Manager protects this process.").into())
             .into(),
     );
     g.set_panel_note(st.panel_error.clone().unwrap_or_default().into());
     if let Some(r) = row {
         let metrics = vec![
             Metric { label: "CPU".into(), value: format::pct1(r.cpu).into() },
-            Metric { label: "Memory".into(), value: format::bytes(r.memory).into() },
-            Metric { label: "Disk".into(), value: format::rate(r.disk_per_sec).into() },
+            Metric { label: crate::i18n::tr("Memory").into(), value: format::bytes(r.memory).into() },
+            Metric { label: crate::i18n::tr("Disk").into(), value: format::rate(r.disk_per_sec).into() },
             Metric { label: "GPU".into(), value: r.gpu.map(format::pct1).unwrap_or_else(|| "—".into()).into() },
         ];
         g.set_panel_metrics(ModelRc::new(VecModel::from(metrics)));
@@ -219,28 +219,28 @@ fn render_panel(ui: &Rc<Ui>, pid: u32, row: Option<&ProcessRow>) {
     let mut props = Vec::new();
     let mut cmd = String::new();
     if let Some(d) = details {
-        let heading = |s: &str| Prop { label: s.into(), value: SharedString::new(), heading: true };
-        let prop = |l: &str, v: String| Prop { label: l.into(), value: v.into(), heading: false };
+        let heading = |s: &str| Prop { label: crate::i18n::tr(s).into(), value: SharedString::new(), heading: true };
+        let prop = |l: &str, v: String| Prop { label: crate::i18n::tr(l).into(), value: v.into(), heading: false };
         props.push(heading("General"));
         props.push(prop("Started", format::date_time(d.start_time)));
         props.push(prop("Running for", format::duration(d.run_time)));
         props.push(prop(
             "Parent",
             match d.parent_pid {
-                Some(pp) => format!("{} ({pp})", d.parent_name.clone().unwrap_or_else(|| "Unknown".into())),
-                None => "None".into(),
+                Some(pp) => format!("{} ({pp})", d.parent_name.clone().unwrap_or_else(|| crate::i18n::tr("Unknown").into())),
+                None => crate::i18n::tr("None").into(),
             },
         ));
         props.push(prop("Children", d.children.to_string()));
-        props.push(prop("User", row.and_then(|r| r.user.clone()).or(d.user.clone()).unwrap_or_else(|| "Unavailable".into())));
+        props.push(prop("User", row.and_then(|r| r.user.clone()).or(d.user.clone()).unwrap_or_else(|| crate::i18n::tr("Unavailable").into())));
         props.push(prop("Session", row.and_then(|r| r.session).map(|s| s.to_string()).unwrap_or_else(|| "—".into())));
         props.push(heading("Resources"));
         props.push(prop("Virtual memory", format::bytes(d.virtual_memory)));
         props.push(prop("Total read", format::bytes(d.disk_read_total)));
         props.push(prop("Total written", format::bytes(d.disk_write_total)));
         props.push(heading("Location"));
-        props.push(prop("Image", d.exe.clone().unwrap_or_else(|| "Access denied".into())));
-        props.push(prop("Working dir", d.cwd.clone().unwrap_or_else(|| "Access denied".into())));
+        props.push(prop("Image", d.exe.clone().unwrap_or_else(|| crate::i18n::tr("Access denied").into())));
+        props.push(prop("Working dir", d.cwd.clone().unwrap_or_else(|| crate::i18n::tr("Access denied").into())));
         cmd = d.command_line.join(" ");
     }
     g.set_panel_props(ModelRc::new(VecModel::from(props)));
@@ -305,9 +305,9 @@ fn each(ui: &Rc<Ui>, procs: &[ProcessRow], what: &str, label: &str, f: impl Fn(&
         false
     } else {
         if errors.is_empty() {
-            ui.toast(format!("{what}: {label}"), false);
+            ui.toast(format!("{}: {label}", crate::i18n::tr(what)), false);
         } else {
-            ui.toast(format!("{what}: {ok} done, {} refused by Windows", errors.len()), false);
+            ui.toast(crate::i18n::trf("{}: {} done, {} refused by Windows", &[&crate::i18n::tr(what), &ok, &errors.len()]), false);
         }
         true
     }
@@ -319,11 +319,11 @@ pub fn confirm_end(ui: &Rc<Ui>, procs: Vec<ProcessRow>, label: String) {
         return;
     }
     let body = if procs.len() > 1 {
-        format!("{killable} processes will stop immediately. Unsaved work in them will be lost.")
+        crate::i18n::trf("{} processes will stop immediately. Unsaved work in them will be lost.", &[&killable])
     } else {
-        format!("Process {} will stop immediately. Unsaved work in it will be lost.", procs[0].pid)
+        crate::i18n::trf("Process {} will stop immediately. Unsaved work in it will be lost.", &[&procs[0].pid])
     };
-    ui.confirm(format!("End {label}?"), body, "End task", true, move |ui| {
+    ui.confirm(crate::i18n::trf("End {}?", &[&label]), body, "End task", true, move |ui| {
         each(ui, &procs, "Ended", &label, |p| ui.core.end_process(p.pid, p.start_time));
     });
 }
@@ -350,7 +350,7 @@ pub fn process_menu(ui: &Rc<Ui>, procs: Vec<ProcessRow>, label: String) -> Vec<M
     {
         let (procs, label) = (procs.clone(), label.clone());
         items.push(
-            MenuItem::new(if many { format!("End task ({} processes)", procs.len()) } else { "End task".into() }, move |ui| {
+            MenuItem::new(if many { crate::i18n::trf("End task ({} processes)", &[&procs.len()]) } else { crate::i18n::tr("End task").into() }, move |ui| {
                 confirm_end(ui, procs.clone(), label.clone())
             })
             .danger()
@@ -365,12 +365,12 @@ pub fn process_menu(ui: &Rc<Ui>, procs: Vec<ProcessRow>, label: String) -> Vec<M
             MenuItem::new("End process tree", move |ui| {
                 let p = p.clone();
                 ui.confirm(
-                    format!("End {label} and everything it started?"),
+                    crate::i18n::trf("End {} and everything it started?", &[&label]),
                     "The process and all of its child processes will stop immediately. Protected Windows processes are skipped.",
                     "End process tree",
                     true,
                     move |ui| match ui.core.end_process_tree(p.pid, p.start_time) {
-                        Ok(n) => ui.toast(format!("Ended {n} process{}", if n == 1 { "" } else { "es" }), false),
+                        Ok(n) => ui.toast(if n == 1 { crate::i18n::tr("Ended 1 process") } else { crate::i18n::trf("Ended {} processes", &[&n]) }, false),
                         Err(e) => ui.toast(e, true),
                     },
                 );
@@ -383,7 +383,7 @@ pub fn process_menu(ui: &Rc<Ui>, procs: Vec<ProcessRow>, label: String) -> Vec<M
     for (pr, name) in PRIORITIES {
         let (procs, label) = (procs.clone(), label.clone());
         let apply = move |ui: &Rc<Ui>| {
-            each(ui, &procs, &format!("Priority {name}"), &label, |p| ui.core.set_priority(p.pid, p.start_time, pr));
+            each(ui, &procs, &crate::i18n::trf("Priority {}", &[&crate::i18n::tr(name)]), &label, |p| ui.core.set_priority(p.pid, p.start_time, pr));
         };
         prio.push(
             MenuItem::new(name, move |ui| {
@@ -432,7 +432,7 @@ pub fn process_menu(ui: &Rc<Ui>, procs: Vec<ProcessRow>, label: String) -> Vec<M
         items.push(
             MenuItem::new(if suspended { "Resume" } else { "Suspend" }, move |ui| {
                 let (procs, label) = (procs.clone(), label.clone());
-                let title = format!("Suspend {label}?");
+                let title = crate::i18n::trf("Suspend {}?", &[&label]);
                 let apply = move |ui: &Rc<Ui>| {
                     let what = if suspended { "Resumed" } else { "Suspended" };
                     each(ui, &procs, what, &label, |p| ui.core.set_suspended(p.pid, p.start_time, !suspended));

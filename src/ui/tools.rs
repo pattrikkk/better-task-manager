@@ -83,8 +83,8 @@ fn color_or(hex: &str, fallback: &str) -> slint::Color {
 
 const POSITIONS: [&str; 4] = ["topLeft", "topRight", "bottomLeft", "bottomRight"];
 
-fn kind_label(kind: &str) -> &str {
-    match kind {
+fn kind_label(kind: &str) -> String {
+    crate::i18n::tr(match kind {
         "Cpu" => "Processor",
         "GpuAmd" | "GpuNvidia" | "GpuIntel" => "Graphics",
         "SuperIO" | "Motherboard" => "Motherboard",
@@ -93,7 +93,7 @@ fn kind_label(kind: &str) -> &str {
         "Cooler" => "Cooler",
         "EmbeddedController" => "Embedded controller",
         k => k,
-    }
+    })
 }
 
 // ------------------------------------------------------------------ fans
@@ -235,8 +235,8 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
         banners.push(BannerData {
             id: "".into(),
             kind: "warn".into(),
-            title: "Not running as administrator.".into(),
-            text: "Temperatures and fan control on the motherboard need administrator rights. The installed app always starts as administrator.".into(),
+            title: crate::i18n::tr("Not running as administrator.").into(),
+            text: crate::i18n::tr("Temperatures and fan control on the motherboard need administrator rights. The installed app always starts as administrator.").into(),
             button: SharedString::new(),
             busy: false,
         });
@@ -244,9 +244,9 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
         banners.push(BannerData {
             id: "pawnio".into(),
             kind: "warn".into(),
-            title: "The PawnIO driver is not installed.".into(),
-            text: "It lets Task Manager read the motherboard's sensor chip and set fan speeds. It is open source and signed by its author (namazso).".into(),
-            button: if installing { "Installing…".into() } else { "Install PawnIO".into() },
+            title: crate::i18n::tr("The PawnIO driver is not installed.").into(),
+            text: crate::i18n::tr("It lets Task Manager read the motherboard's sensor chip and set fan speeds. It is open source and signed by its author (namazso).").into(),
+            button: if installing { crate::i18n::tr("Installing…").into() } else { crate::i18n::tr("Install PawnIO").into() },
             busy: installing,
         });
     }
@@ -254,8 +254,8 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
         banners.push(BannerData {
             id: "".into(),
             kind: "warn".into(),
-            title: "FanControl is running.".into(),
-            text: "Two programs setting the same fans will fight over them. Close FanControl, or set every fan here to Auto.".into(),
+            title: crate::i18n::tr("FanControl is running.").into(),
+            text: crate::i18n::tr("Two programs setting the same fans will fight over them. Close FanControl, or set every fan here to Auto.").into(),
             button: SharedString::new(),
             busy: false,
         });
@@ -265,7 +265,7 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
             id: "".into(),
             kind: "info".into(),
             title: SharedString::new(),
-            text: "Starting the hardware helper…".into(),
+            text: crate::i18n::tr("Starting the hardware helper…").into(),
             button: SharedString::new(),
             busy: true,
         });
@@ -276,7 +276,7 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
             kind: "error".into(),
             title: SharedString::new(),
             text: status.error.clone().unwrap_or_default().into(),
-            button: if status.state == "error" { "Retry".into() } else { SharedString::new() },
+            button: if status.state == "error" { crate::i18n::tr("Retry").into() } else { SharedString::new() },
             busy: false,
         });
     }
@@ -306,8 +306,8 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
             rpm: SharedString::new(),
             duty: match names.len() {
                 0 => "No fans yet. Add fans with the Group menu on their cards.".to_string(),
-                1 => format!("1 fan: {}", names[0]),
-                n => format!("{n} fans: {}", names.join(", ")),
+                1 => crate::i18n::trf("1 fan: {}", &[&names[0]]),
+                n => crate::i18n::trf("{} fans: {}", &[&n, &names.join(", ")]),
             }
             .into(),
             applying: false,
@@ -368,7 +368,7 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
             });
         }
     }
-    let mut group_options: Vec<SharedString> = vec!["No group".into()];
+    let mut group_options: Vec<SharedString> = vec![crate::i18n::tr("No group").into()];
     group_options.extend(groups.iter().map(|g| SharedString::from(g.name.as_str())));
 
     let sensor_row = |h: &Hardware, s: &HwSensor, unit: &dyn Fn(Option<f32>) -> String| Sensor {
@@ -401,11 +401,11 @@ pub fn refresh_fans(ui: &Rc<Ui>) {
     g.set_hidden_count(hidden);
     g.set_sensor_options(ModelRc::new(VecModel::from(sensor_options)));
     g.set_empty_text(
-        if status.state == "running" {
+        crate::i18n::tr(if status.state == "running" {
             "No controllable fans found. On most desktops the motherboard fans appear once Task Manager runs as administrator with PawnIO installed."
         } else {
             "Waiting for sensors…"
-        }
+        })
         .into(),
     );
     g.set_temps(ModelRc::new(VecModel::from(temp_rows)));
@@ -539,9 +539,9 @@ fn wire_fans(ui: &Rc<Ui>) {
     let u = ui.clone();
     g.on_add_group(move || {
         let mut groups = u.core.settings().fan_groups;
-        let n = (1..).find(|n| !groups.iter().any(|g| g.name == format!("Group {n}"))).unwrap_or(1);
+        let n = (1..).find(|n| !groups.iter().any(|g| g.name == crate::i18n::trf("Group {}", &[n]))).unwrap_or(1);
         let id = format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
-        groups.push(crate::settings::FanGroup { id, name: format!("Group {n}"), members: vec![], mode: FanMode::Auto });
+        groups.push(crate::settings::FanGroup { id, name: crate::i18n::trf("Group {}", &[&n]), members: vec![], mode: FanMode::Auto });
         save_groups(&u, groups);
     });
     let u = ui.clone();
@@ -701,7 +701,7 @@ fn apply_limit(ui: &Rc<Ui>, down: Option<u64>, up: Option<u64>) {
     let app = s.get_limit_app().to_string();
     match ui.core.set_net_limit(&app, down, up) {
         Ok(()) => {
-            ui.toast(if down.is_some() || up.is_some() { format!("Limited {app}") } else { format!("Removed the limit on {app}") }, false);
+            ui.toast(if down.is_some() || up.is_some() { crate::i18n::trf("Limited {}", &[&app]) } else { crate::i18n::trf("Removed the limit on {}", &[&app]) }, false);
             s.set_limit_open(false);
         }
         Err(e) => ui.toast(e, true),
@@ -736,7 +736,7 @@ fn wire_limits(ui: &Rc<Ui>) {
     let u = ui.clone();
     g.on_remove(move |app| {
         match u.core.set_net_limit(&app, None, None) {
-            Ok(()) => u.toast(format!("Removed the limit on {app}"), false),
+            Ok(()) => u.toast(crate::i18n::trf("Removed the limit on {}", &[&app]), false),
             Err(e) => u.toast(e, true),
         }
         u.refresh_limits();
@@ -751,7 +751,7 @@ pub fn refresh_overlay_page(ui: &Rc<Ui>) {
     let w = ui.window();
     let g = w.global::<OverlayCfg>();
     // Shown items in the overlay's order, then the rest in the default order.
-    let label = |id: &str| METRICS.iter().find(|(m, _)| *m == id).map(|(_, l)| *l).unwrap_or(id).to_string();
+    let label = |id: &str| crate::i18n::tr(METRICS.iter().find(|(m, _)| *m == id).map(|(_, l)| *l).unwrap_or(id));
     let mut metrics: Vec<Toggle> = o
         .metrics
         .iter()
@@ -762,7 +762,7 @@ pub fn refresh_overlay_page(ui: &Rc<Ui>) {
         METRICS
             .iter()
             .filter(|(id, _)| !o.metrics.iter().any(|m| m == id))
-            .map(|(id, l)| Toggle { id: (*id).into(), label: (*l).into(), on: false }),
+            .map(|(id, l)| Toggle { id: (*id).into(), label: crate::i18n::tr(l).into(), on: false }),
     );
     g.set_metrics(ModelRc::new(VecModel::from(metrics)));
     g.set_position(POSITIONS.iter().position(|p| *p == o.position).unwrap_or(1) as i32);
@@ -783,7 +783,7 @@ pub fn refresh_overlay_page(ui: &Rc<Ui>) {
             let hex = color_slot(&mut copy, id).cloned().unwrap_or_default();
             ColorChoice {
                 id: (*id).into(),
-                label: (*label).into(),
+                label: crate::i18n::tr(label).into(),
                 current: color_or(&hex, swatches[0]),
                 hex: hex.into(),
                 swatches: ModelRc::new(VecModel::from(swatches.iter().map(|h| color_or(h, h)).collect::<Vec<_>>())),
@@ -829,7 +829,7 @@ pub fn apply_overlay(ui: &Rc<Ui>, o: &OverlaySettings) {
                 Ok(ow) => *slot = Some(ow),
                 Err(e) => {
                     drop(slot);
-                    ui.toast(format!("Could not open the overlay: {e}"), true);
+                    ui.toast(crate::i18n::trf("Could not open the overlay: {}", &[&e]), true);
                     return;
                 }
             }
@@ -1142,6 +1142,44 @@ fn wire_overlay(ui: &Rc<Ui>) {
 thread_local! {
     /// Result of the last update check: newer release, status text, check running.
     static UPDATE: std::cell::RefCell<(Option<crate::update::Release>, String, bool)> = Default::default();
+    /// Installing an update: Some(download share, or -1 while unpacking and copying).
+    static INSTALL: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+}
+
+/// Download and install the release found by the last check, then restart into it.
+fn install_update(ui: &Rc<Ui>) {
+    let Some(rel) = UPDATE.with(|u| u.borrow().0.clone()) else { return };
+    if INSTALL.with(|i| i.get()).is_some() {
+        return;
+    }
+    INSTALL.with(|i| i.set(Some(0.0)));
+    refresh_settings(ui);
+    let set_progress = |p: Option<f32>| {
+        let _ = slint::invoke_from_event_loop(move || {
+            INSTALL.with(|i| i.set(p));
+            super::with_ui(|ui| refresh_settings(ui));
+        });
+    };
+    std::thread::spawn(move || {
+        let r = crate::update::install(&rel, |p| set_progress(Some(if p >= 1.0 { -1.0 } else { p })));
+        let version = rel.version.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            super::with_ui(|ui| match r {
+                Ok(()) => {
+                    crate::diag::log(&format!("installed update {version}; restarting"));
+                    crate::update::RESTART.store(true, std::sync::atomic::Ordering::SeqCst);
+                    let _ = slint::quit_event_loop();
+                }
+                Err(e) => {
+                    crate::diag::log(&format!("update failed: {e}"));
+                    INSTALL.with(|i| i.set(None));
+                    UPDATE.with(|u| u.borrow_mut().1 = crate::i18n::tr(&e));
+                    ui.toast(crate::i18n::tr(&e), true);
+                    refresh_settings(ui);
+                }
+            })
+        });
+    });
 }
 
 /// Look for a newer release in the background. `manual` = the Check now button
@@ -1162,12 +1200,12 @@ pub fn check_for_updates(ui: &Rc<Ui>, manual: bool) {
                 let current = env!("CARGO_PKG_VERSION");
                 let (release, text) = match r {
                     Ok(rel) if crate::update::is_newer(&rel.version, current) => {
-                        let text = format!("Version {} is available (you have {current}).", rel.version);
-                        ui.toast(format!("Task Manager {} is available. Download it in Settings.", rel.version), false);
+                        let text = crate::i18n::trf("Version {} is available (you have {}).", &[&rel.version, &current]);
+                        ui.toast(crate::i18n::trf("Task Manager {} is available. Update it in Settings.", &[&rel.version]), false);
                         (Some(rel), text)
                     }
-                    Ok(_) => (None, if manual { format!("You have the latest version ({current}).") } else { String::new() }),
-                    Err(e) => (None, if manual { e } else { String::new() }),
+                    Ok(_) => (None, if manual { crate::i18n::trf("You have the latest version ({}).", &[&current]) } else { String::new() }),
+                    Err(e) => (None, if manual { crate::i18n::tr(&e) } else { String::new() }),
                 };
                 UPDATE.with(|u| *u.borrow_mut() = (release, text, false));
                 refresh_settings(ui);
@@ -1181,15 +1219,26 @@ pub fn refresh_settings(ui: &Rc<Ui>) {
     let g = w.global::<SettingsCfg>();
     let s = ui.core.settings();
     g.set_check_updates(s.check_updates);
+    // "Windows language (…)" first, then each language by its own name.
+    let system = crate::i18n::system_language();
+    let system_name = crate::i18n::LANGUAGES.iter().find(|(c, _)| *c == system).map(|(_, n)| *n).unwrap_or("English");
+    let mut langs: Vec<SharedString> = vec![crate::i18n::trf("Windows language ({})", &[&system_name]).into()];
+    langs.extend(crate::i18n::LANGUAGES.iter().map(|(_, n)| SharedString::from(*n)));
+    g.set_language_options(ModelRc::new(VecModel::from(langs)));
+    g.set_language_index(crate::i18n::LANGUAGES.iter().position(|(c, _)| *c == s.language).map(|i| i as i32 + 1).unwrap_or(0));
     UPDATE.with(|u| {
         let u = u.borrow();
         g.set_update_available(u.0.is_some());
         g.set_update_text(u.1.clone().into());
         g.set_checking(u.2);
     });
+    let install = INSTALL.with(|i| i.get());
+    g.set_installing(install.is_some());
+    g.set_install_progress(install.unwrap_or(0.0));
+    g.set_can_install(crate::update::can_install());
     g.set_always_on_top(ui.core.settings().always_on_top);
     g.set_run_in_background(ui.core.settings().run_in_background);
-    g.set_admin_text(if crate::win::proc::is_elevated() { "Running as administrator" } else { "Not running as administrator" }.into());
+    g.set_admin_text(crate::i18n::tr(if crate::win::proc::is_elevated() { "Running as administrator" } else { "Not running as administrator" }).into());
     g.set_version(format!("Task Manager {}", env!("CARGO_PKG_VERSION")).into());
 }
 
@@ -1207,6 +1256,16 @@ fn wire_settings(ui: &Rc<Ui>) {
         u.window().global::<SettingsCfg>().set_run_at_startup(crate::win::autostart::enabled());
     });
     let u = ui.clone();
+    g.on_set_language(move |i| {
+        let code = if i <= 0 { String::new() } else { crate::i18n::LANGUAGES.get(i as usize - 1).map(|(c, _)| c.to_string()).unwrap_or_default() };
+        crate::i18n::set(crate::i18n::resolve(&code));
+        if let Err(e) = u.core.edit_settings(|s| s.language = code) {
+            u.toast(e, true);
+        }
+        // Texts built in Rust are rebuilt now; the rest follow on their own.
+        u.relabel();
+    });
+    let u = ui.clone();
     g.on_set_check_updates(move |on| {
         if let Err(e) = u.core.set_check_updates(on) {
             u.toast(e, true);
@@ -1215,6 +1274,8 @@ fn wire_settings(ui: &Rc<Ui>) {
     });
     let u = ui.clone();
     g.on_check_now(move || check_for_updates(&u, true));
+    let u = ui.clone();
+    g.on_install_update(move || install_update(&u));
     let u = ui.clone();
     g.on_open_update(move || {
         let url = UPDATE.with(|x| x.borrow().0.as_ref().map(|r| r.url.clone())).unwrap_or_else(|| crate::update::RELEASES.into());

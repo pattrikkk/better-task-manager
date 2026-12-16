@@ -79,7 +79,7 @@ pub struct MenuItem {
 impl MenuItem {
     pub fn new(label: impl Into<String>, action: impl Fn(&Rc<Ui>) + 'static) -> Self {
         MenuItem {
-            label: label.into(),
+            label: crate::i18n::tr(&label.into()),
             hint: String::new(),
             enabled: true,
             danger: false,
@@ -185,7 +185,8 @@ impl Ui {
     pub fn toast(self: &Rc<Self>, text: impl Into<String>, error: bool) {
         let w = self.window();
         let shell = w.global::<Shell>();
-        shell.set_toast_text(text.into().into());
+        // Messages built with trf are already translated; fixed ones are looked up here.
+        shell.set_toast_text(crate::i18n::tr(&text.into()).into());
         shell.set_toast_error(error);
         shell.set_toast_visible(true);
         let weak = self.win.clone();
@@ -211,9 +212,10 @@ impl Ui {
         self.close_menu();
         let w = self.window();
         let shell = w.global::<Shell>();
-        shell.set_dialog_title(title.into().into());
-        shell.set_dialog_body(body.into().into());
-        shell.set_dialog_confirm(confirm_label.into().into());
+        // Fixed texts are looked up here; ones built with trf are already translated.
+        shell.set_dialog_title(crate::i18n::tr(&title.into()).into());
+        shell.set_dialog_body(crate::i18n::tr(&body.into()).into());
+        shell.set_dialog_confirm(crate::i18n::tr(&confirm_label.into()).into());
         shell.set_dialog_danger(danger);
         shell.set_dialog_busy(false);
         *self.dialog_action.borrow_mut() = Some(Rc::new(action));
@@ -310,6 +312,16 @@ impl Ui {
     }
 
     /// Re-render whatever page is showing from the latest data.
+    /// The language changed: rebuild texts that Rust set once (table columns and the like).
+    pub fn relabel(self: &Rc<Self>) {
+        let page = self.st.borrow().page.clone();
+        if tables::PAGES.contains(&page.as_str()) {
+            tables::load(self, &page);
+        }
+        tools::refresh_settings(self);
+        self.refresh_page();
+    }
+
     pub fn refresh_page(self: &Rc<Self>) {
         // Follows the window to a monitor with another scale; icons reload at the new size.
         icons::set_scale(self.window().window().scale_factor());
@@ -348,17 +360,17 @@ impl Ui {
         shell.set_loading(false);
         shell.set_maximized(w.window().is_maximized());
         let mem_pct = snap.memory.used as f64 / snap.memory.total.max(1) as f64 * 100.0;
-        shell.set_status_processes(format!("Processes {}", snap.processes.len()).into());
+        shell.set_status_processes(crate::i18n::trf("Processes {}", &[&snap.processes.len()]).into());
         let hw = self.st.borrow().sensors.hardware.clone();
         let t = |v: Option<f32>| v.map(|t| format!(" · {}", format::temp(t))).unwrap_or_default();
         shell.set_status_cpu(format!("CPU {}{}", format::pct(snap.cpu.usage), t(perf::cpu_temp(&hw))).into());
-        shell.set_status_mem(format!("Memory {}", format::pct(mem_pct as f32)).into());
+        shell.set_status_mem(crate::i18n::trf("Memory {}", &[&format::pct(mem_pct as f32)]).into());
         shell.set_status_gpu(match &snap.gpu {
             Some(g) => format!("GPU {}{}", format::pct(g.usage), t(perf::gpu_temp(&hw))).into(),
             None => SharedString::new(),
         });
         let limited = self.st.borrow().limits.len();
-        shell.set_status_limits(if limited > 0 { format!("Limited apps {limited}").into() } else { SharedString::new() });
+        shell.set_status_limits(if limited > 0 { crate::i18n::trf("Limited apps {}", &[&limited]).into() } else { SharedString::new() });
         self.st.borrow_mut().snap = Some(snap);
         // Hidden in the tray: keep the data, skip the drawing work.
         if w.window().is_visible() {
@@ -469,7 +481,6 @@ pub fn overlay_style(w: &slint::Window, opacity: f32, key: slint::Color) {
     use slint::winit_030::winit::platform::windows::WindowExtWindows;
     use slint::winit_030::WinitWindowAccessor;
     use windows::Win32::Foundation::COLORREF;
-    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, GWL_EXSTYLE, LWA_ALPHA, LWA_COLORKEY, WS_EX_LAYERED,
         WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
@@ -484,9 +495,20 @@ pub fn overlay_style(w: &slint::Window, opacity: f32, key: slint::Color) {
         let alpha = (opacity.clamp(0.3, 1.0) * 255.0) as u8;
         let k = key.red() as u32 | (key.green() as u32) << 8 | (key.blue() as u32) << 16;
         let _ = SetLayeredWindowAttributes(hwnd, COLORREF(k), alpha, LWA_ALPHA | LWA_COLORKEY);
-        let round = DWMWCP_ROUND;
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const _ as _, std::mem::size_of_val(&round) as u32);
+        no_frame(hwnd);
     }
+}
+
+/// No Windows 11 frame: no rounding and no 1 px border. The overlay's rounded
+/// background comes from its own region (see backplate); a system border would
+/// draw a gray outline around it.
+pub(crate) unsafe fn no_frame(hwnd: windows::Win32::Foundation::HWND) {
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND};
+    const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
+    let square = DWMWCP_DONOTROUND;
+    let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &square as *const _ as _, std::mem::size_of_val(&square) as u32);
+    let none = DWMWA_COLOR_NONE;
+    let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &none as *const _ as _, 4);
 }
 
 /// Styles that give a window a caption. winit always sets WS_CAPTION and hides
@@ -523,14 +545,17 @@ unsafe extern "system" fn popup_proc(
 ) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::Foundation::LRESULT;
     use windows::Win32::UI::Shell::DefSubclassProc;
-    use windows::Win32::UI::WindowsAndMessaging::{GWL_STYLE, STYLESTRUCT, WM_NCACTIVATE, WM_NCPAINT, WM_STYLECHANGING};
+    use windows::Win32::UI::WindowsAndMessaging::{GWL_STYLE, STYLESTRUCT, WM_NCACTIVATE, WM_NCCALCSIZE, WM_NCPAINT, WM_STYLECHANGING};
     match msg {
         WM_STYLECHANGING if wp.0 as i32 == GWL_STYLE.0 => {
             let ss = &mut *(lp.0 as *mut STYLESTRUCT);
             ss.styleNew = (ss.styleNew & !CAPTION_STYLES) | WS_POPUP_BITS;
             DefSubclassProc(hwnd, msg, wp, lp)
         }
-        // The whole window is client area; there is no frame to paint.
+        // The whole window is client area. winit keeps a 1 px frame strip at the
+        // top of borderless windows, which showed as a gray line over the overlay.
+        WM_NCCALCSIZE if wp.0 != 0 => LRESULT(0),
+        // There is no frame to paint.
         WM_NCPAINT => LRESULT(0),
         WM_NCACTIVATE => LRESULT(1),
         _ => DefSubclassProc(hwnd, msg, wp, lp),
@@ -681,6 +706,7 @@ pub fn run(core: Arc<Core>) -> Result<(), slint::PlatformError> {
         let _ = opaque().select();
     }
     let w = AppWindow::new()?;
+    crate::i18n::set(crate::i18n::resolve(&core.settings().language));
     let ui = Rc::new(Ui {
         core: core.clone(),
         win: w.as_weak(),
@@ -754,6 +780,9 @@ pub fn run(core: Arc<Core>) -> Result<(), slint::PlatformError> {
     let background = std::env::args().any(|a| a == win::autostart::BACKGROUND_ARG);
     if !background {
         w.show()?;
+    }
+    if crate::update::UPDATED.load(std::sync::atomic::Ordering::SeqCst) {
+        ui.toast(crate::i18n::trf("Updated to Task Manager {}", &[&env!("CARGO_PKG_VERSION")]), false);
     }
     // Test copies: TM_START_PAGE=fans opens that page (screenshots without clicking).
     if let Ok(page) = std::env::var("TM_START_PAGE") {

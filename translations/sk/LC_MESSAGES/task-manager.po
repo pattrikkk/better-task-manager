@@ -1,0 +1,1028 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: sk\n"
+"Plural-Forms: nplurals=3; plural=(n==1) ? 0 : (n>=2 && n<=4) ? 1 : 2;\n"
+
+msgid "0.5 s"
+msgstr "0,5 s"
+
+msgid "1 s"
+msgstr "1 s"
+
+msgid "2 s"
+msgstr "2 s"
+
+msgid "5 s"
+msgstr "5 s"
+
+msgid "Processes"
+msgstr "Procesy"
+
+msgid "Performance"
+msgstr "Výkon"
+
+msgid "Startup apps"
+msgstr "Aplikácie pri spustení"
+
+msgid "Users"
+msgstr "Používatelia"
+
+msgid "Details"
+msgstr "Podrobnosti"
+
+msgid "Services"
+msgstr "Služby"
+
+msgid "Fans"
+msgstr "Ventilátory"
+
+msgid "Network limits"
+msgstr "Obmedzenia siete"
+
+msgid "Game overlay"
+msgstr "Herný prekryv"
+
+msgid "Settings"
+msgstr "Nastavenia"
+
+msgid "Collecting first sample…"
+msgstr "Zbieram prvé údaje…"
+
+msgid "Not administrator"
+msgstr "Nie ako správca"
+
+msgid "Update every"
+msgstr "Obnoviť každých"
+
+msgid "Resume"
+msgstr "Pokračovať"
+
+msgid "Pause"
+msgstr "Pozastaviť"
+
+msgid "Minimize"
+msgstr "Minimalizovať"
+
+msgid "Restore"
+msgstr "Obnoviť"
+
+msgid "Maximize"
+msgstr "Maximalizovať"
+
+msgid "Close"
+msgstr "Zavrieť"
+
+msgid "Cancel"
+msgstr "Zrušiť"
+
+msgid "Limit network speed"
+msgstr "Obmedziť rýchlosť siete"
+
+msgid "Applies to every running and future {} process. Limits last until Task Manager closes."
+msgstr "Platí pre každý spustený aj budúci proces {}. Obmedzenia platia, kým sa Task Manager nezavrie."
+
+msgid "Download"
+msgstr "Sťahovanie"
+
+msgid "Upload"
+msgstr "Odosielanie"
+
+msgid "Remove limit"
+msgstr "Zrušiť obmedzenie"
+
+msgid "Apply"
+msgstr "Použiť"
+
+msgid "Logical processors"
+msgstr "Logické procesory"
+
+msgid "Close details"
+msgstr "Zavrieť podrobnosti"
+
+msgid "This process has exited."
+msgstr "Tento proces skončil."
+
+msgid "Command line"
+msgstr "Príkazový riadok"
+
+msgid "More actions"
+msgstr "Ďalšie akcie"
+
+msgid "End task"
+msgstr "Ukončiť úlohu"
+
+msgid "{} running"
+msgstr "{} spustených"
+
+msgid "Group by type"
+msgstr "Zoskupiť podľa typu"
+
+msgid "Search name, window or PID"
+msgstr "Hľadať názov, okno alebo PID"
+
+msgid "Name"
+msgstr "Názov"
+
+msgid "Status"
+msgstr "Stav"
+
+msgid "Memory"
+msgstr "Pamäť"
+
+msgid "Disk"
+msgstr "Disk"
+
+msgid "Curve point {}"
+msgstr "Bod krivky {}"
+
+msgid "Rename"
+msgstr "Premenovať"
+
+msgid "Name, for example CPU fan"
+msgstr "Názov, napríklad Ventilátor CPU"
+
+msgid "Save"
+msgstr "Uložiť"
+
+msgid "Delete group"
+msgstr "Odstrániť skupinu"
+
+msgid "Controlled by {} ({})"
+msgstr "Riadi skupina {} ({})"
+
+msgid "Auto"
+msgstr "Auto"
+
+msgid "Fixed {}%"
+msgstr "Pevne {} %"
+
+msgid "Curve"
+msgstr "Krivka"
+
+msgid "Fixed"
+msgstr "Pevne"
+
+msgid "Speed"
+msgstr "Rýchlosť"
+
+msgid "Follow"
+msgstr "Podľa"
+
+msgid "Silent"
+msgstr "Tichý"
+
+msgid "Balanced"
+msgstr "Vyvážený"
+
+msgid "Sensor"
+msgstr "Senzor"
+
+msgid "Now"
+msgstr "Teraz"
+
+msgid "Min"
+msgstr "Min"
+
+msgid "Max"
+msgstr "Max"
+
+msgid "Add {} to {}"
+msgstr "Pridať {} do {}"
+
+msgid "Fans & temperatures"
+msgstr "Ventilátory a teploty"
+
+msgid "Fan control"
+msgstr "Ovládanie ventilátorov"
+
+msgid "Hide inactive fans ({} hidden)"
+msgstr "Skryť neaktívne ventilátory (skrytých: {})"
+
+msgid "Hide inactive fans"
+msgstr "Skryť neaktívne ventilátory"
+
+msgid "New group"
+msgstr "Nová skupina"
+
+msgid "Drag a fan by its grip onto a group to add it. Inactive fans are the ones that have not turned since Task Manager started and are not controlled."
+msgstr "Ventilátor pridáš do skupiny tak, že ho potiahneš za úchytku na skupinu. Neaktívne sú ventilátory, ktoré sa od spustenia Task Managera neotočili a nič ich neriadi."
+
+msgid "Groups"
+msgstr "Skupiny"
+
+msgid "A fan in a group follows the group's Auto, Fixed or Curve setting. Fans return to Auto (BIOS control) whenever Task Manager closes. A curve whose temperature sensor disappears runs its fan at 100%."
+msgstr "Ventilátor v skupine sa riadi nastavením skupiny (Auto, Pevne alebo Krivka). Po zavretí Task Managera sa ventilátory vrátia na Auto (riadi ich BIOS). Ak zmizne senzor teploty krivky, jej ventilátor beží na 100 %."
+
+msgid "Temperatures"
+msgstr "Teploty"
+
+msgid "No temperature sensors yet."
+msgstr "Zatiaľ žiadne senzory teploty."
+
+msgid "Fan speeds"
+msgstr "Otáčky ventilátorov"
+
+msgid "No fan speed sensors yet."
+msgstr "Zatiaľ žiadne senzory otáčok."
+
+msgid "{} limited"
+msgstr "Obmedzené: {}"
+
+msgid "No limits yet."
+msgstr "Zatiaľ žiadne obmedzenia."
+
+msgid "Right-click any app on the Processes page and choose Limit network speed…"
+msgstr "Na stránke Procesy klikni pravým tlačidlom na aplikáciu a vyber Obmedziť rýchlosť siete…"
+
+msgid "App"
+msgstr "Aplikácia"
+
+msgid "Download limit"
+msgstr "Limit sťahovania"
+
+msgid "Download now"
+msgstr "Sťahovanie teraz"
+
+msgid "Upload limit"
+msgstr "Limit odosielania"
+
+msgid "Upload now"
+msgstr "Odosielanie teraz"
+
+msgid "Dropped"
+msgstr "Zahodené"
+
+msgid "Edit"
+msgstr "Upraviť"
+
+msgid "Remove"
+msgstr "Odstrániť"
+
+msgid "Limits use the WinDivert packet driver and need administrator rights. Traffic to this PC itself (loopback) is never limited. Dropping packets over the limit is how TCP apps learn to slow down, so short bursts above the limit are normal."
+msgstr "Obmedzenia používajú ovládač paketov WinDivert a potrebujú práva správcu. Prenos v rámci tohto počítača (loopback) sa nikdy neobmedzuje. TCP aplikácie spomalia práve vďaka zahodeným paketom nad limit, takže krátke špičky nad limitom sú normálne."
+
+msgid "Done"
+msgstr "Hotovo"
+
+msgid "Hide overlay"
+msgstr "Skryť prekryv"
+
+msgid "Show overlay"
+msgstr "Zobraziť prekryv"
+
+msgid "Show"
+msgstr "Zobraziť"
+
+msgid "Shown items come first, in the overlay's order. Drag them by the handle to reorder."
+msgstr "Zobrazené položky sú navrchu v poradí ako v prekryve. Poradie zmeníš potiahnutím za úchytku."
+
+msgid "Look"
+msgstr "Vzhľad"
+
+msgid "Layout"
+msgstr "Rozloženie"
+
+msgid "List"
+msgstr "Zoznam"
+
+msgid "Bar"
+msgstr "Pás"
+
+msgid "Position"
+msgstr "Poloha"
+
+msgid "Top left"
+msgstr "Vľavo hore"
+
+msgid "Top right"
+msgstr "Vpravo hore"
+
+msgid "Bottom left"
+msgstr "Vľavo dole"
+
+msgid "Bottom right"
+msgstr "Vpravo dole"
+
+msgid "Size"
+msgstr "Veľkosť"
+
+msgid "Opacity"
+msgstr "Nepriehľadnosť"
+
+msgid "Background"
+msgstr "Pozadie"
+
+msgid "None"
+msgstr "Žiadne"
+
+msgid "Text outline"
+msgstr "Obrys textu"
+
+msgid "Dark edge around the text, for a see-through background"
+msgstr "Tmavý okraj okolo textu, pre priehľadné pozadie"
+
+msgid "Line spacing"
+msgstr "Riadkovanie"
+
+msgid "Compact"
+msgstr "Husté"
+
+msgid "Normal"
+msgstr "Normálna"
+
+msgid "Roomy"
+msgstr "Voľné"
+
+msgid "Game name"
+msgstr "Názov hry"
+
+msgid "Show the game's name next to FPS"
+msgstr "Zobraziť názov hry vedľa FPS"
+
+msgid "Shortcut"
+msgstr "Skratka"
+
+msgid "Press keys…"
+msgstr "Stlač klávesy…"
+
+msgid "Colors"
+msgstr "Farby"
+
+msgid "Reset look"
+msgstr "Obnoviť vzhľad"
+
+msgid "Click the color square for a picker, or type #rrggbb and press Enter."
+msgstr "Klikni na štvorček farby pre výber, alebo napíš #rrggbb a stlač Enter."
+
+msgid "The overlay works over games in windowed or borderless mode. Exclusive fullscreen games draw over every other window, so switch them to borderless. FPS is counted for DirectX games (9 to 12) and needs administrator rights."
+msgstr "Prekryv funguje nad hrami v okne alebo v režime bez okrajov. Hry v exkluzívnom režime celej obrazovky kreslia cez všetky okná, preto ich prepni na režim bez okrajov. FPS sa merajú pre hry s DirectX 9 až 12 a potrebujú práva správcu."
+
+msgid "Language"
+msgstr "Jazyk"
+
+msgid "Update speed"
+msgstr "Rýchlosť obnovy"
+
+msgid "Always on top"
+msgstr "Vždy navrchu"
+
+msgid "Keep running in the background"
+msgstr "Bežať na pozadí"
+
+msgid "Closing the window leaves Task Manager in the notification area, so fan curves, network limits and the game overlay keep working. Exit from its icon's menu."
+msgstr "Po zavretí okna zostane Task Manager v oblasti oznámení, takže krivky ventilátorov, obmedzenia siete aj herný prekryv fungujú ďalej. Ukončíš ho z ponuky jeho ikony."
+
+msgid "Run at startup"
+msgstr "Spúšťať pri štarte"
+
+msgid "Starts in the notification area when you sign in to Windows, without a UAC prompt."
+msgstr "Spustí sa v oblasti oznámení po prihlásení do Windows, bez výzvy UAC."
+
+msgid "Check for updates"
+msgstr "Kontrolovať aktualizácie"
+
+msgid "Looks for a newer version on GitHub when Task Manager starts."
+msgstr "Pri spustení Task Managera hľadá novšiu verziu na GitHube."
+
+msgid "Checking…"
+msgstr "Kontrolujem…"
+
+msgid "Check now"
+msgstr "Skontrolovať"
+
+msgid "Administrator"
+msgstr "Správca"
+
+msgid "Theme"
+msgstr "Motív"
+
+msgid "Follows Windows (light or dark mode and accent color)"
+msgstr "Podľa Windows (svetlý alebo tmavý režim a farba zvýraznenia)"
+
+msgid "Task Manager overlay"
+msgstr "Prekryv Task Managera"
+
+msgid "Processes {}"
+msgstr "Procesy {}"
+
+msgid "Memory {}"
+msgstr "Pamäť {}"
+
+msgid "Limited apps {}"
+msgstr "Obmedzené aplikácie {}"
+
+msgid "Disk {}"
+msgstr "Disk {}"
+
+msgid "Disk {} ({})"
+msgstr "Disk {} ({})"
+
+msgid "GPU counters are not available on this system."
+msgstr "Počítadlá GPU nie sú v tomto systéme dostupné."
+
+msgid "{} installed"
+msgstr "Nainštalované: {}"
+
+msgid "Physical memory"
+msgstr "Fyzická pamäť"
+
+msgid "Page file"
+msgstr "Stránkovací súbor"
+
+msgid "{} free of {}"
+msgstr "Voľných {} z {}"
+
+msgid "No processes match “{}”."
+msgstr "Výrazu „{}“ nezodpovedá žiadny proces."
+
+msgid "Task Manager protects this process."
+msgstr "Task Manager tento proces chráni."
+
+msgid "Unknown"
+msgstr "Neznáme"
+
+msgid "Unavailable"
+msgstr "Nedostupné"
+
+msgid "Access denied"
+msgstr "Prístup zamietnutý"
+
+msgid "{}: {} done, {} refused by Windows"
+msgstr "{}: hotovo {}, Windows odmietol {}"
+
+msgid "{} processes will stop immediately. Unsaved work in them will be lost."
+msgstr "Počet procesov, ktoré sa okamžite zastavia: {}. Neuložená práca v nich sa stratí."
+
+msgid "Process {} will stop immediately. Unsaved work in it will be lost."
+msgstr "Proces {} sa okamžite zastaví. Neuložená práca v ňom sa stratí."
+
+msgid "End {}?"
+msgstr "Ukončiť {}?"
+
+msgid "End task ({} processes)"
+msgstr "Ukončiť úlohu ({} procesov)"
+
+msgid "End {} and everything it started?"
+msgstr "Ukončiť {} a všetko, čo spustil?"
+
+msgid "Ended 1 process"
+msgstr "Ukončený 1 proces"
+
+msgid "Ended {} processes"
+msgstr "Ukončené procesy: {}"
+
+msgid "Priority {}"
+msgstr "Priorita {}"
+
+msgid "Suspend {}?"
+msgstr "Pozastaviť {}?"
+
+msgid "Loading…"
+msgstr "Načítavam…"
+
+msgid "Enabled"
+msgstr "Zapnuté"
+
+msgid "Disabled"
+msgstr "Vypnuté"
+
+msgid "No startup apps."
+msgstr "Žiadne aplikácie pri spustení."
+
+msgid "No processes match."
+msgstr "Žiadny proces nezodpovedá."
+
+msgid "No services match."
+msgstr "Žiadna služba nezodpovedá."
+
+msgid "{} apps"
+msgstr "Aplikácie: {}"
+
+msgid "{} signed in"
+msgstr "Prihlásení: {}"
+
+msgid "{} processes"
+msgstr "Procesy: {}"
+
+msgid "{} services"
+msgstr "Služby: {}"
+
+msgid "{} won't start with Windows"
+msgstr "{} sa nebude spúšťať s Windows"
+
+msgid "{} will start with Windows"
+msgstr "{} sa bude spúšťať s Windows"
+
+msgid "Not running as administrator."
+msgstr "Nebeží ako správca."
+
+msgid "Temperatures and fan control on the motherboard need administrator rights. The installed app always starts as administrator."
+msgstr "Teploty a ovládanie ventilátorov na základnej doske potrebujú práva správcu. Nainštalovaná aplikácia sa vždy spúšťa ako správca."
+
+msgid "The PawnIO driver is not installed."
+msgstr "Ovládač PawnIO nie je nainštalovaný."
+
+msgid "It lets Task Manager read the motherboard's sensor chip and set fan speeds. It is open source and signed by its author (namazso)."
+msgstr "Umožňuje Task Manageru čítať senzorový čip základnej dosky a nastavovať otáčky ventilátorov. Je open source a podpísaný autorom (namazso)."
+
+msgid "Installing…"
+msgstr "Inštalujem…"
+
+msgid "Install PawnIO"
+msgstr "Nainštalovať PawnIO"
+
+msgid "FanControl is running."
+msgstr "Beží FanControl."
+
+msgid "Two programs setting the same fans will fight over them. Close FanControl, or set every fan here to Auto."
+msgstr "Dva programy, ktoré nastavujú tie isté ventilátory, si budú prekážať. Zavri FanControl alebo tu nastav všetky ventilátory na Auto."
+
+msgid "Starting the hardware helper…"
+msgstr "Spúšťam pomocníka pre hardvér…"
+
+msgid "Retry"
+msgstr "Skúsiť znova"
+
+msgid "1 fan: {}"
+msgstr "1 ventilátor: {}"
+
+msgid "{} fans: {}"
+msgstr "Ventilátory ({}): {}"
+
+msgid "No group"
+msgstr "Bez skupiny"
+
+msgid "Group {}"
+msgstr "Skupina {}"
+
+msgid "Limited {}"
+msgstr "Obmedzené: {}"
+
+msgid "Removed the limit on {}"
+msgstr "Obmedzenie pre {} zrušené"
+
+msgid "Could not open the overlay: {}"
+msgstr "Prekryv sa nepodarilo otvoriť: {}"
+
+msgid "Version {} is available (you have {})."
+msgstr "Je dostupná verzia {} (máš {})."
+
+msgid "Task Manager {} is available. Update it in Settings."
+msgstr "Je dostupný Task Manager {}. Aktualizuješ ho v Nastaveniach."
+
+msgid "You have the latest version ({})."
+msgstr "Máš najnovšiu verziu ({})."
+
+msgid "Windows language ({})"
+msgstr "Jazyk Windows ({})"
+
+msgid "Utilization"
+msgstr "Využitie"
+
+msgid "Temperature"
+msgstr "Teplota"
+
+msgid "Up time"
+msgstr "Doba behu"
+
+msgid "Cores"
+msgstr "Jadrá"
+
+msgid "In use"
+msgstr "Používa sa"
+
+msgid "Available"
+msgstr "K dispozícii"
+
+msgid "Total"
+msgstr "Celkom"
+
+msgid "Page file in use"
+msgstr "Použitý stránkovací súbor"
+
+msgid "Active time"
+msgstr "Aktívny čas"
+
+msgid "Average response"
+msgstr "Priemerná odozva"
+
+msgid "Read speed"
+msgstr "Rýchlosť čítania"
+
+msgid "Write speed"
+msgstr "Rýchlosť zápisu"
+
+msgid "Capacity"
+msgstr "Kapacita"
+
+msgid "Type"
+msgstr "Typ"
+
+msgid "Receive"
+msgstr "Prijímanie"
+
+msgid "Send"
+msgstr "Odosielanie"
+
+msgid "Received since boot"
+msgstr "Prijaté od štartu"
+
+msgid "Sent since boot"
+msgstr "Odoslané od štartu"
+
+msgid "Hot spot"
+msgstr "Najteplejšie miesto"
+
+msgid "Fan"
+msgstr "Ventilátor"
+
+msgid "Shared memory"
+msgstr "Zdieľaná pamäť"
+
+msgid "% Utilization"
+msgstr "% využitia"
+
+msgid "Memory usage"
+msgstr "Využitie pamäte"
+
+msgid "Transfer rate"
+msgstr "Rýchlosť prenosu"
+
+msgid "Throughput"
+msgstr "Priepustnosť"
+
+msgid "Busiest engine utilization"
+msgstr "Využitie najvyťaženejšieho jadra"
+
+msgid "Publisher"
+msgstr "Vydavateľ"
+
+msgid "Source"
+msgstr "Zdroj"
+
+msgid "User"
+msgstr "Používateľ"
+
+msgid "Session"
+msgstr "Relácia"
+
+msgid "User name"
+msgstr "Meno používateľa"
+
+msgid "Image path"
+msgstr "Cesta k súboru"
+
+msgid "Description"
+msgstr "Popis"
+
+msgid "Startup type"
+msgstr "Typ spustenia"
+
+msgid "End process tree"
+msgstr "Ukončiť strom procesov"
+
+msgid "Set priority"
+msgstr "Nastaviť prioritu"
+
+msgid "Efficiency mode"
+msgstr "Úsporný režim"
+
+msgid "Open file location"
+msgstr "Otvoriť umiestnenie súboru"
+
+msgid "Search online"
+msgstr "Hľadať online"
+
+msgid "Properties"
+msgstr "Vlastnosti"
+
+msgid "Show details"
+msgstr "Zobraziť podrobnosti"
+
+msgid "Go to details"
+msgstr "Prejsť na podrobnosti"
+
+msgid "General"
+msgstr "Všeobecné"
+
+msgid "Resources"
+msgstr "Prostriedky"
+
+msgid "Location"
+msgstr "Umiestnenie"
+
+msgid "Started"
+msgstr "Spustený"
+
+msgid "Running for"
+msgstr "Beží"
+
+msgid "Parent"
+msgstr "Rodič"
+
+msgid "Children"
+msgstr "Potomkovia"
+
+msgid "Virtual memory"
+msgstr "Virtuálna pamäť"
+
+msgid "Total read"
+msgstr "Celkovo prečítané"
+
+msgid "Total written"
+msgstr "Celkovo zapísané"
+
+msgid "Image"
+msgstr "Súbor"
+
+msgid "Working dir"
+msgstr "Pracovný priečinok"
+
+msgid "Read"
+msgstr "Čítanie"
+
+msgid "Write"
+msgstr "Zápis"
+
+msgid "Search startup apps"
+msgstr "Hľadať aplikácie pri spustení"
+
+msgid "Search name, PID, user or path"
+msgstr "Hľadať názov, PID, používateľa alebo cestu"
+
+msgid "Search services"
+msgstr "Hľadať služby"
+
+msgid "{}: started"
+msgstr "{}: spustená"
+
+msgid "{}: stopped"
+msgstr "{}: zastavená"
+
+msgid "{}: restarted"
+msgstr "{}: reštartovaná"
+
+msgid "Stop {}?"
+msgstr "Zastaviť {}?"
+
+msgid "Restart {}?"
+msgstr "Reštartovať {}?"
+
+msgid "Stopped"
+msgstr "Zastavená"
+
+msgid "Starting"
+msgstr "Spúšťa sa"
+
+msgid "Stopping"
+msgstr "Zastavuje sa"
+
+msgid "Running"
+msgstr "Beží"
+
+msgid "Resuming"
+msgstr "Obnovuje sa"
+
+msgid "Pausing"
+msgstr "Pozastavuje sa"
+
+msgid "Paused"
+msgstr "Pozastavená"
+
+msgid "Boot"
+msgstr "Zavádzanie"
+
+msgid "System"
+msgstr "Systém"
+
+msgid "Automatic"
+msgstr "Automaticky"
+
+msgid "Manual"
+msgstr "Manuálne"
+
+msgid "Suspended"
+msgstr "Pozastavený"
+
+msgid "Efficiency"
+msgstr "Úsporný"
+
+msgid "Realtime"
+msgstr "V reálnom čase"
+
+msgid "High"
+msgstr "Vysoká"
+
+msgid "Above normal"
+msgstr "Nadpriemerná"
+
+msgid "Below normal"
+msgstr "Podpriemerná"
+
+msgid "Low"
+msgstr "Nízka"
+
+msgid "Disable"
+msgstr "Vypnúť"
+
+msgid "Enable"
+msgstr "Zapnúť"
+
+msgid "Start"
+msgstr "Spustiť"
+
+msgid "Stop"
+msgstr "Zastaviť"
+
+msgid "Restart"
+msgstr "Reštartovať"
+
+msgid "Suspend"
+msgstr "Pozastaviť"
+
+msgid "Change network limit…"
+msgstr "Zmeniť obmedzenie siete…"
+
+msgid "Limit network speed…"
+msgstr "Obmedziť rýchlosť siete…"
+
+msgid "Set realtime priority?"
+msgstr "Nastaviť prioritu v reálnom čase?"
+
+msgid "A realtime process can starve Windows itself of CPU time, making the mouse and keyboard stop responding. Use High unless you are sure."
+msgstr "Proces v reálnom čase môže zobrať procesorový čas aj samotným Windows, takže myš a klávesnica prestanú reagovať. Ak si nie si istý, použi Vysokú."
+
+msgid "Set realtime"
+msgstr "Nastaviť reálny čas"
+
+msgid "Apps and Windows features that depend on this service may stop working until it runs again."
+msgstr "Aplikácie a funkcie Windows, ktoré od tejto služby závisia, môžu prestať fungovať, kým znova nepobeží."
+
+msgid "Stop service"
+msgstr "Zastaviť službu"
+
+msgid "Restart service"
+msgstr "Reštartovať službu"
+
+msgid "The app freezes until you resume it from this menu. Windows may show it as not responding."
+msgstr "Aplikácia zamrzne, kým ju v tejto ponuke znova nespustíš. Windows ju môže zobraziť ako nereagujúcu."
+
+msgid "Efficiency mode on"
+msgstr "Úsporný režim zapnutý"
+
+msgid "Efficiency mode off"
+msgstr "Úsporný režim vypnutý"
+
+msgid "Resumed"
+msgstr "Obnovené"
+
+msgid "Ended"
+msgstr "Ukončené"
+
+msgid "The process and all of its child processes will stop immediately. Protected Windows processes are skipped."
+msgstr "Proces a všetky jeho podprocesy sa okamžite zastavia. Chránené procesy Windows sa vynechajú."
+
+msgid "Frames per second"
+msgstr "Snímky za sekundu"
+
+msgid "1% low FPS"
+msgstr "1 % najnižších FPS"
+
+msgid "Frame time"
+msgstr "Čas snímky"
+
+msgid "Frame time graph"
+msgstr "Graf času snímky"
+
+msgid "CPU usage"
+msgstr "Využitie CPU"
+
+msgid "CPU temperature"
+msgstr "Teplota CPU"
+
+msgid "CPU clock speed"
+msgstr "Takt CPU"
+
+msgid "GPU usage"
+msgstr "Využitie GPU"
+
+msgid "GPU temperature"
+msgstr "Teplota GPU"
+
+msgid "GPU memory"
+msgstr "Pamäť GPU"
+
+msgid "Network"
+msgstr "Sieť"
+
+msgid "Clock"
+msgstr "Hodiny"
+
+msgid "Values"
+msgstr "Hodnoty"
+
+msgid "Labels"
+msgstr "Popisy"
+
+msgid "FPS and graph"
+msgstr "FPS a graf"
+
+msgid "Volumes"
+msgstr "Zväzky"
+
+msgid "Engines"
+msgstr "Jadrá"
+
+msgid "Dedicated memory"
+msgstr "Vyhradená pamäť"
+
+msgid "Local Disk"
+msgstr "Miestny disk"
+
+msgid "Apps"
+msgstr "Aplikácie"
+
+msgid "Background processes"
+msgstr "Procesy na pozadí"
+
+msgid "Windows processes"
+msgstr "Procesy Windows"
+
+msgid "PawnIO installed. Reading the motherboard now."
+msgstr "PawnIO je nainštalovaný. Čítam základnú dosku."
+
+msgid "PawnIO was not installed."
+msgstr "PawnIO sa nenainštaloval."
+
+msgid "Could not reach GitHub to check for updates."
+msgstr "Nepodarilo sa spojiť s GitHubom a skontrolovať aktualizácie."
+
+msgid "No controllable fans found. On most desktops the motherboard fans appear once Task Manager runs as administrator with PawnIO installed."
+msgstr "Nenašli sa žiadne ovládateľné ventilátory. Na väčšine stolových PC sa ventilátory základnej dosky objavia, keď Task Manager beží ako správca a je nainštalovaný PawnIO."
+
+msgid "Waiting for sensors…"
+msgstr "Čakám na senzory…"
+
+msgid "applying…"
+msgstr "nastavuje sa…"
+
+msgid "Processor"
+msgstr "Procesor"
+
+msgid "Graphics"
+msgstr "Grafika"
+
+msgid "Motherboard"
+msgstr "Základná doska"
+
+msgid "Storage"
+msgstr "Úložisko"
+
+msgid "Cooler"
+msgstr "Chladič"
+
+msgid "Embedded controller"
+msgstr "Vstavaný radič"
+
+msgid "Installing… Task Manager restarts when done."
+msgstr "Inštalujem… Task Manager sa potom reštartuje."
+
+msgid "Downloading… {}%"
+msgstr "Sťahujem… {} %"
+
+msgid "What's new"
+msgstr "Čo je nové"
+
+msgid "Update now"
+msgstr "Aktualizovať"
+
+msgid "Updated to Task Manager {}"
+msgstr "Aktualizované na Task Manager {}"
+
+msgid "Running as administrator"
+msgstr "Beží ako správca"
+
+msgid "Not running as administrator"
+msgstr "Nebeží ako správca"
+
+msgid "This release has no download for Windows."
+msgstr "Toto vydanie nemá súbor pre Windows."
+
+msgid "Could not find the Task Manager folder."
+msgstr "Nepodarilo sa nájsť priečinok Task Managera."
+
+msgid "This copy of Task Manager is not an installed release, so it cannot update itself."
+msgstr "Táto kópia Task Managera nie je nainštalované vydanie, preto sa nemôže sama aktualizovať."
+
+msgid "The download failed. Check the internet connection and try again."
+msgstr "Sťahovanie zlyhalo. Skontroluj pripojenie na internet a skús to znova."
+
+msgid "The download is incomplete. Try again."
+msgstr "Stiahnutý súbor je neúplný. Skús to znova."
+
+msgid "The download does not match the release published on GitHub, so it was not installed."
+msgstr "Stiahnutý súbor sa nezhoduje s vydaním na GitHube, preto sa nenainštaloval."
+
+msgid "The download does not contain Task Manager."
+msgstr "Stiahnutý súbor neobsahuje Task Manager."
