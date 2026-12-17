@@ -2,7 +2,6 @@
 // follow the Windows accent and the app's own light/dark tokens exactly.
 
 import { Theme } from "theme.slint";
-import { ScrollView } from "std-widgets.slint";
 
 export component Icon inherits Image {
     in property <color> tint: Theme.text-2;
@@ -456,7 +455,12 @@ export component Dropdown inherits Rectangle {
         x: 0;
         y: root.height + 4px;
         width: max(root.width, 140px);
+        // Set the height on the popup itself: Slint hit-tests popups by their
+        // own geometry, and without it clicks on the rows missed the popup.
+        height: min(root.options.length, root.max-rows) * root.row-height + 8px;
         Rectangle {
+            width: 100%;
+            height: 100%;
             background: Theme.menu-bg;
             border-radius: Theme.radius;
             border-width: 1px;
@@ -464,48 +468,67 @@ export component Dropdown inherits Rectangle {
             drop-shadow-blur: 16px;
             drop-shadow-color: Theme.shadow;
             drop-shadow-offset-y: 4px;
-            // At most root.max-rows rows are visible; longer lists scroll.
-            list := ScrollView {
+            // At most root.max-rows rows are visible; longer lists scroll with
+            // the wheel. No ScrollView: its Flickable holds back the press to
+            // detect a drag, and the popup closed before the click arrived.
+            list := Rectangle {
                 x: 0;
                 y: 0;
                 width: parent.width;
-                height: min(root.options.length, root.max-rows) * root.row-height + 8px;
-                init => {
-                    // Open with the chosen row in view, a few rows below the top.
-                    self.content-y = -max(0px, min(root.current * root.row-height - 3 * root.row-height,
-                        root.options.length * root.row-height + 8px - self.height));
-                }
-                VerticalLayout {
-                    padding: 4px;
-                    for opt[i] in root.options: Rectangle {
-                        height: root.row-height;
-                        border-radius: Theme.radius-sm;
-                        background: item-ta.has-hover ? Theme.hover-fill : transparent;
-                        HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            spacing: 8px;
-                            Icon {
-                                source: @image-url("icons/check.svg");
-                                width: 14px;
-                                height: 14px;
-                                y: (parent.height - self.height) / 2;
-                                tint: Theme.accent;
-                                opacity: i == root.current ? 1 : 0;
+                height: parent.height;
+                clip: true;
+                property <length> full: root.options.length * root.row-height + 8px;
+                property <length> max-offset: max(0px, self.full - self.height);
+                // Open with the chosen row in view, a few rows below the top.
+                property <length> offset: max(0px, min(root.current * root.row-height - 3 * root.row-height, self.max-offset));
+                wheel := TouchArea {
+                    scroll-event(e) => {
+                        if (list.max-offset <= 0px) { return reject; }
+                        list.offset = max(0px, min(list.offset - e.delta-y, list.max-offset));
+                        return accept;
+                    }
+                    VerticalLayout {
+                        y: -list.offset;
+                        height: list.full;
+                        padding: 4px;
+                        alignment: start;
+                        for opt[i] in root.options: Rectangle {
+                            height: root.row-height;
+                            border-radius: Theme.radius-sm;
+                            background: item-ta.has-hover ? Theme.hover-fill : transparent;
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 8px;
+                                Icon {
+                                    source: @image-url("icons/check.svg");
+                                    width: 14px;
+                                    height: 14px;
+                                    y: (parent.height - self.height) / 2;
+                                    tint: Theme.accent;
+                                    opacity: i == root.current ? 1 : 0;
+                                }
+                                Text { text: opt; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; overflow: elide; }
                             }
-                            Text { text: opt; color: Theme.text; font-size: Theme.size-body; vertical-alignment: center; overflow: elide; }
-                        }
-                        item-ta := TouchArea {
-                            clicked => {
-                                root.current = i;
-                                root.selected(i);
-                                popup.close();
+                            item-ta := TouchArea {
+                                clicked => {
+                                    root.current = i;
+                                    root.selected(i);
+                                }
                             }
                         }
                     }
                 }
+                // Thin bar showing where in the list the view is.
+                if list.max-offset > 0px: Rectangle {
+                    x: parent.width - 6px;
+                    width: 3px;
+                    border-radius: 1.5px;
+                    background: Theme.separator-strong;
+                    height: max(16px, list.height * list.height / list.full);
+                    y: 4px + (list.height - 8px - self.height) * list.offset / list.max-offset;
+                }
             }
-            height: list.height;
         }
     }
 }
