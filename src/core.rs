@@ -102,6 +102,10 @@ pub struct Core {
     frames: Mutex<Option<fps::FrameCounter>>,
     fps_error: Mutex<Option<String>>,
     history: Mutex<crate::history::Recorder>,
+    /// The process the overlay last measured as the game, and when its
+    /// frame sources were last written to the log.
+    fps_game: Mutex<Option<u32>>,
+    fps_logged: Mutex<Option<std::time::Instant>>,
     resources: PathBuf,
 }
 
@@ -130,6 +134,8 @@ impl Core {
             suspended: Mutex::new(HashSet::new()),
             frames: Mutex::new(None),
             fps_error: Mutex::new(None),
+            fps_game: Mutex::new(None),
+            fps_logged: Mutex::new(None),
             history: Mutex::new(crate::history::Recorder::load(settings_path.parent().map(|d| d.join("history.json")))),
             resources,
             settings: Mutex::new(settings),
@@ -498,17 +504,28 @@ impl Core {
         if !lock(&self.settings).overlay.visible {
             return None;
         }
-        let stats = lock(&self.frames).as_ref().map(|f| f.stats());
-        // The game is the foreground window; fall back to the busiest presenter.
-        let (frames, fps_pid) = match (stats, s.foreground_pid) {
-            (Some(mut m), Some(fg)) if m.contains_key(&fg) => (m.remove(&fg), Some(fg)),
-            (Some(m), _) => m
-                .into_iter()
-                .filter(|(_, v)| v.fps >= 1.0)
-                .max_by(|a, b| a.1.fps.total_cmp(&b.1.fps))
-                .map_or((None, None), |(p, v)| (Some(v), Some(p))),
-            _ => (None, None),
+        let counter = lock(&self.frames);
+        let stats = counter.as_ref().map(|f| f.stats());
+        let (frames, fps_pid) = match stats {
+            Some(mut m) => {
+                let name = |pid: u32| s.processes.iter().find(|p| p.pid == pid).map(|p| p.name.as_str());
+                let mut last = lock(&self.fps_game);
+                let pick = fps::pick_game(&m, s.foreground_pid, *last, std::process::id(), name);
+                *last = pick.or(*last);
+                // Every 30 s, which events the game's frames came from, so a
+                // wrong frame rate can be traced in the log.
+                if let (Some(pid), Some(c)) = (pick, counter.as_ref()) {
+                    let mut logged = lock(&self.fps_logged);
+                    if logged.is_none_or(|t| t.elapsed().as_secs() >= 30) {
+                        *logged = Some(std::time::Instant::now());
+                        diag::log(&format!("fps {} ({pid}): {}", name(pid).unwrap_or("?"), c.describe(pid)));
+                    }
+                }
+                (pick.and_then(|p| m.remove(&p)), pick)
+            }
+            None => (None, None),
         };
+        drop(counter);
         let frames = frames.unwrap_or_default();
         let fps = (frames.fps > 0.0).then_some(frames.fps);
         let (cpu_temp, gpu_temp) = hw::key_temps(&lock(&self.sensors).hardware);

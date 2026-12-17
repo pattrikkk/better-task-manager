@@ -57,18 +57,28 @@ pub fn write_dump(pid: u32, path: &std::path::Path) -> Result<(), String> {
     };
     use windows::Win32::System::Threading::{PROCESS_DUP_HANDLE, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
     let h = open(pid, PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_DUP_HANDLE)?;
-    let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
     let kind = MiniDumpWithFullMemory
         | MiniDumpWithHandleData
         | MiniDumpWithUnloadedModules
         | MiniDumpWithFullMemoryInfo
         | MiniDumpWithThreadInfo;
-    let r = unsafe { MiniDumpWriteDump(h.0, pid, HANDLE(file.as_raw_handle()), kind, None, None, None) };
-    drop(file);
-    r.map_err(|e| {
-        let _ = std::fs::remove_file(path);
-        describe(&e)
-    })
+    // A process that frees memory while it is being read fails the dump
+    // ("only part of a ReadProcessMemory request was completed"); try again.
+    let mut error = String::new();
+    for attempt in 1..=4 {
+        let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
+        let r = unsafe { MiniDumpWriteDump(h.0, pid, HANDLE(file.as_raw_handle()), kind, None, None, None) };
+        drop(file);
+        match r {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                let _ = std::fs::remove_file(path);
+                error = describe(&e);
+                std::thread::sleep(std::time::Duration::from_millis(150 * attempt));
+            }
+        }
+    }
+    Err(error)
 }
 
 fn open(pid: u32, access: PROCESS_ACCESS_RIGHTS) -> Result<OwnedHandle, String> {

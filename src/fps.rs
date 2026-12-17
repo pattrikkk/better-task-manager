@@ -22,12 +22,17 @@ const DXGI_PRESENT_START: u16 = 42;
 const D3D9_PRESENT_START: u16 = 1;
 /// DxgKrnl's "Present" keyword.
 const DXGKRNL_PRESENT_KEYWORD: u64 = 0x800_0000;
-/// DxgKrnl events that each mark one frame on one present path: Blit, Flip,
-/// PresentHistory_Start, Present_Info, PresentHistoryDetailed_Start,
-/// FlipMultiPlaneOverlay (ids from the provider's manifest). A game uses one
-/// path at a time, and some paths fire two of these per frame, so the busiest
-/// single event is the frame count.
-const DXGKRNL_FRAME_EVENTS: [u16; 6] = [166, 168, 171, 184, 215, 252];
+/// DxgKrnl events that each mark one frame on one present path, logged on the
+/// game's own thread when it hands a frame over: Blit, PresentHistory_Start,
+/// Present_Info, PresentHistoryDetailed_Start (ids from the provider's
+/// manifest). A game uses one path at a time, and some paths fire two of these
+/// per frame, so the busiest single event is the frame count.
+///
+/// Flip (168) and FlipMultiPlaneOverlay (252) are left out: they are also
+/// logged as the display flips, once per refresh, under whichever process the
+/// CPU happens to be running, usually the busy game, which made a 78 fps game
+/// read as the monitor's 180 Hz.
+const DXGKRNL_FRAME_EVENTS: [u16; 4] = [166, 171, 184, 215];
 
 /// ETW timestamps are FILETIME: 100 ns units.
 const TICKS_PER_MS: f64 = 10_000.0;
@@ -147,6 +152,22 @@ impl FrameCounter {
         Ok(Self { _trace: trace, history })
     }
 
+    /// Frames in the last second from each source a process presented
+    /// through, e.g. "dx 78, k184 78, k215 78" (for the diagnostic log).
+    pub fn describe(&self, pid: u32) -> String {
+        let m = self.history.lock().unwrap_or_else(|e| e.into_inner());
+        let mut parts: Vec<String> = m
+            .iter()
+            .filter(|((p, _), _)| *p == pid)
+            .map(|((_, source), h)| match source {
+                Source::Runtime => format!("dx {}", frames_last_second(h)),
+                Source::Kernel(id) => format!("k{id} {}", frames_last_second(h)),
+            })
+            .collect();
+        parts.sort();
+        parts.join(", ")
+    }
+
     /// Frame statistics for every process that presented recently.
     pub fn stats(&self) -> HashMap<u32, FrameStats> {
         let now = filetime_now();
@@ -177,6 +198,36 @@ fn pick_sources(m: &HashMap<(u32, Source), History>, now: i64) -> HashMap<u32, &
     best.into_iter().map(|(pid, (h, _, _))| (pid, h)).collect()
 }
 
+/// Processes that present frames but are never the game: the desktop
+/// compositor redraws at the monitor's refresh rate whatever the game does.
+const NOT_GAMES: [&str; 3] = ["dwm.exe", "csrss.exe", "explorer.exe"];
+
+/// Which process the overlay measures. The game is the foreground window;
+/// when focus moves away (a screenshot tool, Alt+Tab) the overlay stays on
+/// the last game while it keeps presenting, and only then falls back to the
+/// busiest presenter. Windows' compositor and Task Manager are never picked.
+pub fn pick_game<'a>(
+    stats: &HashMap<u32, FrameStats>,
+    foreground: Option<u32>,
+    last: Option<u32>,
+    self_pid: u32,
+    name: impl Fn(u32) -> Option<&'a str>,
+) -> Option<u32> {
+    let allowed = |pid: u32| pid != self_pid && !name(pid).is_some_and(|n| NOT_GAMES.iter().any(|x| n.eq_ignore_ascii_case(x)));
+    let presenting = |pid: u32| allowed(pid) && stats.get(&pid).is_some_and(|f| f.fps >= 1.0);
+    if let Some(fg) = foreground.filter(|&p| presenting(p)) {
+        return Some(fg);
+    }
+    if let Some(l) = last.filter(|&p| presenting(p)) {
+        return Some(l);
+    }
+    stats
+        .iter()
+        .filter(|(p, _)| presenting(**p))
+        .max_by(|a, b| a.1.fps.total_cmp(&b.1.fps))
+        .map(|(p, _)| *p)
+}
+
 fn filetime_now() -> i64 {
     const UNIX_TO_FILETIME: i64 = 116_444_736_000_000_000;
     let d = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
@@ -203,6 +254,29 @@ mod tests {
         assert!((s.low1.unwrap() - 20.0).abs() < 0.5, "low {:?}", s.low1);
         assert_eq!(s.recent_ms.len(), 199.min(GRAPH_FRAMES));
         assert_eq!(*s.recent_ms.last().unwrap(), 10.0);
+    }
+
+    #[test]
+    fn picks_the_game_not_the_compositor() {
+        let at = |fps: f32| FrameStats { fps, ..Default::default() };
+        let stats: HashMap<u32, FrameStats> = [(10, at(181.0)), (20, at(78.0)), (30, at(60.0)), (99, at(240.0))].into();
+        let name = |pid: u32| match pid {
+            10 => Some("dwm.exe"),
+            20 => Some("game.exe"),
+            30 => Some("browser.exe"),
+            _ => Some("task-manager.exe"),
+        };
+        // The game in the foreground.
+        assert_eq!(pick_game(&stats, Some(20), None, 99, name), Some(20));
+        // Focus on a screenshot tool: stay on the last game, not DWM's 181.
+        assert_eq!(pick_game(&stats, Some(555), Some(20), 99, name), Some(20));
+        // No game known yet: busiest presenter, but never DWM or Task Manager.
+        assert_eq!(pick_game(&stats, Some(555), None, 99, name), Some(20));
+        // DWM in the foreground (desktop clicked) is skipped too.
+        assert_eq!(pick_game(&stats, Some(10), Some(30), 99, name), Some(30));
+        // Nothing but DWM presenting: no FPS rather than a wrong one.
+        let only_dwm: HashMap<u32, FrameStats> = [(10, at(181.0))].into();
+        assert_eq!(pick_game(&only_dwm, None, None, 99, name), None);
     }
 
     #[test]
